@@ -1,0 +1,21 @@
+# Normalise les fins de ligne : LF dans le dépôt pour tous les fichiers texte.
+* text=auto eol=lf
+
+# Scripts Windows : garder CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Fichiers binaires (jamais de conversion)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.pptx binary
+*.xlsx binary
+*.sqlite3 binary
+*.woff binary
+*.woff2 binary

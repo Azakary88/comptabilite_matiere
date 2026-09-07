@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block page_title %}Catégories{% endblock %}
+{% block content %}
+  <div class="table-toolbar">
+    <form method="get" class="inline-search">
+      <input type="search" name="q" value="{{ request.GET.q }}" placeholder="Rechercher">
+      <button type="submit" class="btn btn-ghost">Rechercher</button>
+    </form>
+    {% if can_manage %}
+      <a href="{% url 'category_create' %}" class="btn btn-primary">Ajouter catégorie</a>
+    {% endif %}
+  </div>
+  <section class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Nom</th><th>Nature</th><th></th></tr></thead>
+        <tbody>
+          {% for item in object_list %}
+            <tr>
+              <td>{{ item.nom }}</td>
+              <td><span class="badge">{{ item.get_nature_display }}</span></td>
+              <td class="actions">
+                {% if can_manage %}
+                  <a href="{% url 'category_update' item.pk %}" class="btn btn-small">Modifier</a>
+                  <a href="{% url 'category_delete' item.pk %}" class="btn btn-small btn-danger">Supprimer</a>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}<tr><td colspan="3" class="empty">Aucune catégorie.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% include "materiel/_pagination.html" %}
+{% endblock %}

@@ -1,0 +1,31 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+db.sqlite3
+media/
+staticfiles/
+backups/
+.env
+.pytest_cache/
+htmlcov/
+.coverage
+
+# Journaux du serveur de développement
+runserver-*.log
+runserver-*.out.log
+runserver-*.err.log
+
+# Artefacts du mémoire (hors code applicatif)
+memoire_assets/
+outputs/
+work/
+tmp/
+
+# Fichiers d'éditeurs / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+~$*

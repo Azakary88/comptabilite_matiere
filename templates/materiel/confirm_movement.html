@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block page_title %}Confirmer la reception{% endblock %}
+{% block content %}
+  <section class="panel form-panel">
+    <p>Confirmer la reception du mouvement <strong>{{ movement }}</strong> ?</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-primary">Confirmer</button>
+      <a href="{% url 'movement_list' %}" class="btn btn-ghost">Annuler</a>
+    </form>
+  </section>
+{% endblock %}

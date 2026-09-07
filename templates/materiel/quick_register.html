@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block page_title %}Enregistrement{% endblock %}
+{% block content %}
+  <section class="workflow-strip">
+    <div>
+      <span>Flux de saisie</span>
+      <strong>Matériel -> stock ou affectation</strong>
+    </div>
+    <div class="workflow-steps" aria-label="Étapes">
+      <span>1. Identifier</span>
+      <span>2. Localiser</span>
+      <span>3. Valider</span>
+    </div>
+  </section>
+
+  <section class="panel form-panel quick-form-panel">
+    <form method="post" class="form-grid quick-register-form" autocomplete="off" data-quick-register>
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="alert error">{{ form.non_field_errors }}</div>
+      {% endif %}
+
+      <fieldset class="form-section">
+        <legend>Identification</legend>
+        <div class="form-grid two-columns">
+          <label class="span-2">
+            {{ form.nature.label }}
+            {{ form.nature }}
+            {% for error in form.nature.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.date_enregistrement.label }}
+            {{ form.date_enregistrement }}
+            {% for error in form.date_enregistrement.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.designation_materiel.label }}
+            {{ form.designation_materiel.as_hidden }}
+            <input
+              type="text"
+              id="designation_directe"
+              class="form-control"
+              value="{{ form.designation_materiel.value|default:'' }}"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              data-designation-source
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-form-type="other"
+              aria-autocomplete="none"
+              required
+            >
+            {% for error in form.designation_materiel.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.categorie.label }}
+            {{ form.categorie }}
+            {% for error in form.categorie.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.unite_mesure.label }}
+            {{ form.unite_mesure }}
+            {% for error in form.unite_mesure.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section" data-section="fongible" {% if form.nature.value != "FONGIBLE" %}hidden{% endif %}>
+        <legend>Stock fongible</legend>
+        <div class="form-grid two-columns">
+          <label>
+            {{ form.quantite_initiale.label }}
+            {{ form.quantite_initiale }}
+            {% for error in form.quantite_initiale.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.seuil_minimal.label }}
+            {{ form.seuil_minimal }}
+            {% for error in form.seuil_minimal.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section" data-section="non-fongible" {% if form.nature.value != "NON_FONGIBLE" %}hidden{% endif %}>
+        <legend>Bien non fongible</legend>
+        <div class="form-grid two-columns">
+          <label>
+            {{ form.code_matricule.label }}
+            {{ form.code_matricule }}
+            {% for error in form.code_matricule.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.etat.label }}
+            {{ form.etat }}
+            {% for error in form.etat.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label class="span-2">
+            {{ form.type_modele.label }}
+            {{ form.type_modele }}
+            {% for error in form.type_modele.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.numero_serie.label }}
+            {{ form.numero_serie }}
+            {% for error in form.numero_serie.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.immatriculation.label }}
+            {{ form.immatriculation }}
+            {% for error in form.immatriculation.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.date_acquisition.label }}
+            {{ form.date_acquisition }}
+            {% for error in form.date_acquisition.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.valeur_acquisition.label }}
+            {{ form.valeur_acquisition }}
+            {% for error in form.valeur_acquisition.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label data-section="affectation" {% if form.action.value != "AFFECTER" %}hidden{% endif %}>
+            {{ form.detenteur.label }}
+            {{ form.detenteur }}
+            {% for error in form.detenteur.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="form-section">
+        <legend>Validation</legend>
+        <div class="form-grid two-columns">
+          <label class="span-2">
+            {{ form.action.label }}
+            {{ form.action }}
+            {% for error in form.action.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.magasin.label }}
+            {{ form.magasin }}
+            {% for error in form.magasin.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label data-section="affectation" {% if form.action.value != "AFFECTER" %}hidden{% endif %}>
+            {{ form.structure_destination.label }}
+            {{ form.structure_destination }}
+            {% for error in form.structure_destination.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label>
+            {{ form.responsable.label }}
+            {{ form.responsable }}
+            {% for error in form.responsable.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+          <label class="span-2">
+            {{ form.observation.label }}
+            {{ form.observation }}
+            {% for error in form.observation.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Enregistrer</button>
+        <a href="{% url 'dashboard' %}" class="btn btn-ghost">Annuler</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

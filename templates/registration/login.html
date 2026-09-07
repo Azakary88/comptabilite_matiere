@@ -1,0 +1,34 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connexion - Comptabilite matiere</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=exact-logo-20260708">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <div class="login-brand">
+      <img src="{% static 'img/logo-scm-dreppnf-yaadga.png' %}" alt="SCM DREPPNF Yaadga - Comptabilite matiere">
+    </div>
+    <p class="eyebrow">Acces securise</p>
+    <h1>Connexion</h1>
+    {% if form.errors %}
+      <div class="alert error">Identifiant ou mot de passe incorrect.</div>
+    {% endif %}
+    <form method="post" class="form-grid">
+      {% csrf_token %}
+      <label>
+        Identifiant
+        {{ form.username }}
+      </label>
+      <label>
+        Mot de passe
+        {{ form.password }}
+      </label>
+      <button type="submit" class="btn btn-primary">Se connecter</button>
+    </form>
+  </main>
+</body>
+</html>

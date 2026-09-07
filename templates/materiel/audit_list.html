@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block page_title %}Journal d'audit{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Objet</th><th>Modele</th></tr></thead>
+        <tbody>
+          {% for item in object_list %}
+            <tr>
+              <td>{{ item.created_at|date:"d/m/Y H:i" }}</td>
+              <td>{{ item.user|default:"Systeme" }}</td>
+              <td><span class="badge">{{ item.get_action_display }}</span></td>
+              <td>{{ item.object_repr }}</td>
+              <td>{{ item.model_label }}</td>
+            </tr>
+          {% empty %}<tr><td colspan="5" class="empty">Aucune trace.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% include "materiel/_pagination.html" %}
+{% endblock %}

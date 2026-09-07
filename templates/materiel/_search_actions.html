@@ -1,0 +1,7 @@
+<form method="get" class="table-toolbar">
+  <input type="search" name="q" value="{{ request.GET.q }}" placeholder="Rechercher">
+  <button type="submit" class="btn btn-ghost">Rechercher</button>
+  {% if create_url and can_manage %}
+    <a href="{{ create_url }}" class="btn btn-primary">Ajouter</a>
+  {% endif %}
+</form>

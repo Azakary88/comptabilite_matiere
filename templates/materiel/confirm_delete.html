@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block page_title %}Confirmer la suppression{% endblock %}
+{% block content %}
+  <section class="panel form-panel">
+    <div class="alert warning">
+      Cette action masque l'enregistrement dans l'application mais conserve son historique.
+    </div>
+    <p>Voulez-vous supprimer <strong>{{ object }}</strong> ?</p>
+    <form method="post" class="form-actions">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-danger">Supprimer</button>
+      <a href="javascript:history.back()" class="btn btn-ghost">Annuler</a>
+    </form>
+  </section>
+{% endblock %}

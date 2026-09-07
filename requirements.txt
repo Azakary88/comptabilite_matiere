@@ -1,0 +1,4 @@
+# Épinglage par version compatible (mise à jour de correctifs autorisée, pas les versions majeures/mineures).
+Django~=5.2.0        # série LTS
+psycopg[binary]~=3.2.0
+reportlab~=4.2.0

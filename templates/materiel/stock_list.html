@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block page_title %}Stocks{% endblock %}
+{% block content %}
+  {% url 'quick_register' as create_url %}
+  {% include "materiel/_search_actions.html" %}
+  <div class="stock-layout">
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Produits fongibles</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Article</th><th>Quantité</th><th>Seuil</th><th>Emplacement</th><th>Alerte</th><th></th></tr></thead>
+          <tbody>
+            {% for item in object_list %}
+              <tr>
+                <td>{{ item.materiel.nom }}</td>
+                <td>{{ item.quantite_disponible|floatformat:0 }}</td>
+                <td>{{ item.seuil_minimal|floatformat:0 }}</td>
+                <td>{{ item.emplacement|default:"-" }}</td>
+                <td>{% if item.est_en_alerte %}<span class="badge danger">Seuil atteint</span>{% else %}<span class="badge success">OK</span>{% endif %}</td>
+                <td class="actions">
+                  {% if can_manage %}
+                    <a href="{% url 'movement_create' %}?type=ENTREE_MAGASIN&materiel={{ item.materiel_id }}&destination={{ item.emplacement_id|default:'' }}" class="btn btn-small btn-primary">Entrée</a>
+                    <a href="{% url 'movement_create' %}?type=SORTIE_MAGASIN&materiel={{ item.materiel_id }}&provenance={{ item.emplacement_id|default:'' }}" class="btn btn-small">Sortie</a>
+                    <a href="{% url 'stock_update' item.pk %}" class="btn btn-small">Modifier</a>
+                    <a href="{% url 'stock_delete' item.pk %}" class="btn btn-small btn-danger">Supprimer</a>
+                  {% endif %}
+                </td>
+              </tr>
+            {% empty %}<tr><td colspan="6" class="empty">Aucune fiche de stock fongible.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Biens non fongibles en stock</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Désignation</th><th>Code matricule</th><th>Immatriculation</th><th>État</th><th>Emplacement</th><th>Détenteur</th><th></th></tr></thead>
+          <tbody>
+            {% for item in assets_in_stock %}
+              <tr>
+                <td>{{ item.materiel.nom }}</td>
+                <td>{{ item.code_matricule }}</td>
+                <td>{{ item.immatriculation|default:"-" }}</td>
+                <td>{{ item.get_etat_display }}</td>
+                <td>{{ item.structure_actuelle|default:"Magasin non precise" }}</td>
+                <td>{{ item.detenteur|default:"-" }}</td>
+                <td class="actions">
+                  {% if can_manage %}
+                    <a href="{% url 'movement_create' %}?type=AFFECTATION&bien={{ item.pk }}&quantite=1&provenance={{ item.structure_actuelle_id|default:'' }}" class="btn btn-small btn-primary">Affecter</a>
+                    <a href="{% url 'asset_update' item.pk %}" class="btn btn-small">Modifier</a>
+                    <a href="{% url 'asset_delete' item.pk %}" class="btn btn-small btn-danger">Supprimer</a>
+                  {% endif %}
+                </td>
+              </tr>
+            {% empty %}<tr><td colspan="7" class="empty">Aucun bien non fongible en stock.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  {% include "materiel/_pagination.html" %}
+{% endblock %}

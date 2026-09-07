@@ -1,0 +1,59 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_title }}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=dashboard-thin-nowrap-bars-20260723">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="{% url 'dashboard' %}">
+        <img src="{% static 'img/logo-scm-dreppnf-yaadga.png' %}" alt="SCM DREPPNF Yaadga - Comptabilite matiere">
+      </a>
+      <nav class="nav-stack">
+        <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}is-active{% endif %}">Tableau de bord</a>
+        {% if can_manage %}
+          <a href="{% url 'quick_register' %}" class="{% if request.resolver_match.url_name == 'quick_register' %}is-active{% endif %}">Enregistrement</a>
+        {% endif %}
+        <a href="{% url 'stock_list' %}" class="{% if request.resolver_match.url_name == 'stock_list' %}is-active{% endif %}">Stocks</a>
+        <a href="{% url 'movement_list' %}" class="{% if request.resolver_match.url_name == 'movement_list' %}is-active{% endif %}">Mouvement</a>
+        <a href="{% url 'structure_list' %}" class="{% if request.resolver_match.url_name == 'structure_list' %}is-active{% endif %}">Structures</a>
+      </nav>
+    </aside>
+    <div class="main-area">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">SCM DREPPNF Yaadga</p>
+          <h1>{% block page_title %}Tableau de bord{% endblock %}</h1>
+        </div>
+        <div class="user-box">
+          {% if user.is_authenticated %}
+            <span>{{ user.get_full_name|default:user.username }}</span>
+            {% if current_profile %}<small>{{ current_profile.get_role_display }}</small>{% endif %}
+            <form method="post" action="{% url 'logout' %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-ghost">Déconnexion</button>
+            </form>
+          {% endif %}
+        </div>
+      </header>
+
+      {% if messages %}
+        <div class="message-stack">
+          {% for message in messages %}
+            <div class="alert {{ message.tags }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <main class="content">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <script src="{% static 'js/dashboard.js' %}?v=dashboard-thin-nowrap-bars-20260723" defer></script>
+</body>
+</html>

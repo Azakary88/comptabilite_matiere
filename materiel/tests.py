@@ -1,0 +1,915 @@
+from datetime import date
+from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from .forms import AssetForm, StockMovementForm, StructureForm
+from .models import AnnualMaterialNeed, Asset, Category, Material, StockItem, StockMovement, Structure, UserProfile
+from .validators import validate_upload
+
+
+class StockSecurityTests(TestCase):
+    def setUp(self):
+        self.magasin = Structure.objects.create(
+            nom="Magasin test",
+            type=Structure.Type.MAGASIN,
+        )
+        self.service = Structure.objects.create(
+            nom="Service test",
+            type=Structure.Type.SERVICE,
+        )
+        self.category = Category.objects.create(
+            code="FON-TEST",
+            nom="Fongible test",
+            nature=Category.Nature.FONGIBLE,
+        )
+        self.material = Material.objects.create(
+            nom="Article test",
+            categorie=self.category,
+            unite_mesure="Unite",
+            seuil_minimal=Decimal("2"),
+        )
+        self.stock = StockItem.objects.create(
+            materiel=self.material,
+            quantite_disponible=Decimal("5"),
+            emplacement=self.magasin,
+        )
+
+    def test_prevents_stock_overdraw(self):
+        movement = StockMovement(
+            type=StockMovement.Type.SORTIE_MAGASIN,
+            materiel=self.material,
+            quantite=Decimal("6"),
+            provenance=self.magasin,
+            destination=self.service,
+            responsable="Test",
+        )
+        with self.assertRaises(ValidationError):
+            movement.full_clean()
+
+    def test_applies_stock_exit(self):
+        movement = StockMovement.objects.create(
+            type=StockMovement.Type.SORTIE_MAGASIN,
+            materiel=self.material,
+            quantite=Decimal("3"),
+            provenance=self.magasin,
+            destination=self.service,
+            responsable="Test",
+        )
+        movement.apply()
+        self.stock.refresh_from_db()
+        self.assertEqual(self.stock.quantite_disponible, Decimal("2.00"))
+
+    def test_transit_movement_is_no_longer_allowed(self):
+        movement = StockMovement(
+            type=StockMovement.Type.TRANSIT,
+            materiel=self.material,
+            quantite=Decimal("1"),
+            provenance=self.magasin,
+            destination=self.service,
+            responsable="Test",
+        )
+
+        with self.assertRaises(ValidationError):
+            movement.full_clean()
+
+    def test_entry_movement_restores_inactive_stock_item(self):
+        self.stock.delete()
+        movement = StockMovement.objects.create(
+            type=StockMovement.Type.ENTREE_MAGASIN,
+            materiel=self.material,
+            quantite=Decimal("4"),
+            destination=self.magasin,
+            responsable="Test",
+        )
+
+        movement.apply()
+
+        stock = StockItem.all_objects.get(materiel=self.material)
+        self.assertTrue(stock.is_active)
+        self.assertEqual(stock.quantite_disponible, Decimal("4.00"))
+
+
+class StockListTests(TestCase):
+    def setUp(self):
+        self.magasin = Structure.objects.create(
+            nom="Magasin stock",
+            type=Structure.Type.MAGASIN,
+        )
+        self.service = Structure.objects.create(
+            nom="Service stock",
+            type=Structure.Type.SERVICE,
+        )
+        self.fongible = Category.objects.create(
+            code="F-STOCK",
+            nom="Categorie fongible stock",
+            nature=Category.Nature.FONGIBLE,
+        )
+        self.non_fongible = Category.objects.create(
+            code="NF-STOCK",
+            nom="Categorie durable stock",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        self.material_fongible = Material.objects.create(
+            nom="Stylo stock",
+            categorie=self.fongible,
+            unite_mesure="Unite",
+        )
+        self.material_asset = Material.objects.create(
+            nom="Ordinateur stock",
+            categorie=self.non_fongible,
+        )
+        StockItem.objects.create(
+            materiel=self.material_fongible,
+            quantite_disponible=Decimal("7"),
+            emplacement=self.magasin,
+        )
+        self.asset_in_stock = Asset.objects.create(
+            materiel=self.material_asset,
+            code_matricule="NF-STOCK-001",
+            statut=Asset.Statut.EN_STOCK,
+            structure_actuelle=self.magasin,
+        )
+        Asset.objects.create(
+            materiel=self.material_asset,
+            code_matricule="NF-STOCK-002",
+            statut=Asset.Statut.AFFECTE,
+            structure_actuelle=self.service,
+        )
+        self.user = User.objects.create_user(
+            username="gestionnaire_stock",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+
+    def test_stock_list_separates_fongible_stock_and_assets_in_stock(self):
+        response = self.client.get(reverse("stock_list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Produits fongibles")
+        self.assertContains(response, "Biens non fongibles en stock")
+        self.assertContains(response, "Stylo stock")
+        self.assertContains(response, "NF-STOCK-001")
+        self.assertNotContains(response, "NF-STOCK-002")
+        self.assertEqual(list(response.context["assets_in_stock"]), [self.asset_in_stock])
+
+    def test_stock_list_search_filters_assets_in_stock(self):
+        response = self.client.get(reverse("stock_list"), {"q": "NF-STOCK-001"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "NF-STOCK-001")
+        self.assertNotContains(response, "Stylo stock")
+
+
+class StructureFormDirectInputTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="gestionnaire_structure",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+
+    def test_structure_form_uses_direct_inputs_for_type_and_parent(self):
+        parent = Structure.objects.create(
+            nom="DPEPPNF test",
+            type=Structure.Type.DPEPPNF,
+        )
+
+        response = self.client.get(
+            reverse("structure_create"),
+            {"parent": parent.pk, "type": Structure.Type.ECOLE},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '<select name="type"')
+        self.assertNotContains(response, '<select name="parent"')
+        self.assertContains(response, 'value="École"')
+        self.assertContains(response, 'value="DPEPPNF test"')
+
+    def test_structure_form_creates_structure_from_direct_text(self):
+        response = self.client.post(
+            reverse("structure_create"),
+            {
+                "nom": "Ecole A",
+                "type": "Ecole",
+                "parent": "CEB de test",
+                "province": "Yatenga",
+                "commune": "Ouahigouya",
+                "responsable": "Responsable test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("structure_list"))
+        parent = Structure.objects.get(nom="CEB de test")
+        structure = Structure.objects.get(nom="Ecole A")
+        self.assertEqual(parent.type, Structure.Type.CEB)
+        self.assertEqual(structure.type, Structure.Type.ECOLE)
+        self.assertEqual(structure.parent, parent)
+
+    def test_structure_form_rejects_unknown_type(self):
+        form = StructureForm(data={"nom": "Structure X", "type": "Inconnu"})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("type", form.errors)
+
+
+class DashboardAccessTests(TestCase):
+    def test_login_required_for_dashboard(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 302)
+
+    def test_authenticated_user_can_open_dashboard(self):
+        structure = Structure.objects.create(
+            nom="Magasin acces",
+            type=Structure.Type.MAGASIN,
+        )
+        user = User.objects.create_user(username="auditeur", password="Secret@2026")
+        user.profile_matiere.role = UserProfile.Role.AUDITEUR
+        user.profile_matiere.structure = structure
+        user.profile_matiere.save()
+        self.client.force_login(user)
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+
+    def test_dashboard_does_not_expose_transit_indicator_or_filter(self):
+        structure = Structure.objects.create(
+            nom="Magasin tableau",
+            type=Structure.Type.MAGASIN,
+        )
+        category = Category.objects.create(
+            code="NF-TAB",
+            nom="Categorie tableau",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        material = Material.objects.create(nom="Bien tableau", categorie=category)
+        Asset.objects.create(
+            materiel=material,
+            code_matricule="TAB-TRANSIT-001",
+            statut=Asset.Statut.EN_TRANSIT,
+            structure_actuelle=structure,
+        )
+        user = User.objects.create_user(username="dashboard", password="Secret@2026")
+        user.profile_matiere.role = UserProfile.Role.AUDITEUR
+        user.profile_matiere.structure = structure
+        user.profile_matiere.save()
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Materiels en transit")
+        self.assertNotContains(response, "En transit")
+
+    def test_dashboard_prioritized_fongible_materials_feed_need_and_distribution_charts(self):
+        structure = Structure.objects.create(
+            nom="Magasin graphique",
+            type=Structure.Type.MAGASIN,
+        )
+        service = Structure.objects.create(
+            nom="Ecole graphique",
+            type=Structure.Type.ECOLE,
+        )
+        fongible = Category.objects.create(
+            code="F-GRAPH",
+            nom="Fongible graphique",
+            nature=Category.Nature.FONGIBLE,
+        )
+        papier = Material.objects.create(
+            nom="Rame de papier graphique",
+            categorie=fongible,
+            unite_mesure="Rame",
+        )
+        composition = Material.objects.create(
+            nom="Feuilles de composition CEP graphique",
+            categorie=fongible,
+            unite_mesure="Paquet",
+        )
+        stylo = Material.objects.create(
+            nom="Stylo bleu graphique",
+            categorie=fongible,
+            unite_mesure="Unite",
+        )
+        ordinateur = Material.objects.create(
+            nom="Ordinateur graphique",
+            categorie=fongible,
+            unite_mesure="Unite",
+        )
+        StockMovement.objects.create(
+            type=StockMovement.Type.ENTREE_MAGASIN,
+            materiel=papier,
+            quantite=Decimal("40"),
+            destination=structure,
+            date=date(2026, 7, 23),
+            responsable="Gestionnaire test",
+            is_applied=True,
+        )
+        StockMovement.objects.create(
+            type=StockMovement.Type.AFFECTATION,
+            materiel=composition,
+            quantite=Decimal("8"),
+            provenance=structure,
+            destination=service,
+            date=date(2026, 7, 23),
+            responsable="Gestionnaire test",
+            is_applied=True,
+        )
+        StockMovement.objects.create(
+            type=StockMovement.Type.AFFECTATION,
+            materiel=stylo,
+            quantite=Decimal("12"),
+            provenance=structure,
+            destination=service,
+            date=date(2026, 7, 23),
+            responsable="Gestionnaire test",
+            is_applied=True,
+        )
+        user = User.objects.create_user(
+            username="graphique",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(user)
+
+        initial = self.client.get(reverse("dashboard"), {"annee": "2026"})
+        self.assertEqual(initial.status_code, 200)
+        self.assertEqual(
+            [material.nom for material in initial.context["priority_materials"]],
+            [papier.nom, composition.nom, stylo.nom],
+        )
+        self.assertNotIn(
+            ordinateur.nom,
+            [material.nom for material in initial.context["priority_materials"]],
+        )
+
+        post_data = {"besoin_annee": "2026"}
+        for material in initial.context["priority_materials"]:
+            post_data[f"besoin_{material.pk}"] = "100"
+        post_response = self.client.post(reverse("dashboard"), post_data)
+        self.assertRedirects(post_response, f"{reverse('dashboard')}?annee=2026")
+
+        response = self.client.get(reverse("dashboard"), {"annee": "2026"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(AnnualMaterialNeed.objects.filter(annee=2026).count(), 3)
+        self.assertContains(response, "Besoins annuels / quantités reçues")
+        self.assertContains(response, "Rame de papier")
+        self.assertContains(response, "Feuilles de composition CEP")
+        self.assertContains(response, "Stylo bleu")
+        self.assertContains(response, "Répartition des Rame de papier par structure")
+        self.assertContains(response, "Répartition des Feuilles de composition CEP par structure")
+        self.assertContains(response, "Répartition des Stylo bleu par structure")
+        self.assertNotContains(response, "Ordinateur graphique")
+        self.assertContains(response, "Ecole graphique")
+        self.assertContains(response, "40")
+        self.assertContains(response, "8")
+        self.assertContains(response, "12")
+
+    def test_dashboard_hides_removed_detail_sections(self):
+        structure = Structure.objects.create(
+            nom="Magasin simplifie",
+            type=Structure.Type.MAGASIN,
+        )
+        user = User.objects.create_user(username="simplifie", password="Secret@2026")
+        user.profile_matiere.role = UserProfile.Role.AUDITEUR
+        user.profile_matiere.structure = structure
+        user.profile_matiere.save()
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Biens non fongibles")
+        self.assertNotContains(response, "Articles fongibles")
+        self.assertNotContains(response, "Biens / produits affectes")
+        self.assertNotContains(response, "Biens / produits affectés")
+        self.assertNotContains(response, "Stock fongible disponible")
+        self.assertNotContains(response, "Répartition produits fongibles / non fongibles")
+        self.assertNotContains(response, "Stocks par categorie")
+        self.assertNotContains(response, "Materiels par DPEPPNF")
+        self.assertNotContains(response, "Biens non affectes")
+        self.assertNotContains(response, "Reforme / hors usage")
+        self.assertNotContains(response, "Patrimoine par etat")
+        self.assertNotContains(response, "condition-chart")
+        self.assertNotContains(response, "dashboard-data")
+
+
+class TransitRemovalTests(TestCase):
+    def setUp(self):
+        self.magasin = Structure.objects.create(
+            nom="Magasin transit",
+            type=Structure.Type.MAGASIN,
+        )
+        self.service = Structure.objects.create(
+            nom="Service transit",
+            type=Structure.Type.SERVICE,
+        )
+        self.category = Category.objects.create(
+            code="NF-TR",
+            nom="Non fongible transit",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        self.material = Material.objects.create(
+            nom="Ordinateur transit",
+            categorie=self.category,
+        )
+        self.asset = Asset.objects.create(
+            materiel=self.material,
+            code_matricule="TRANSIT-001",
+            statut=Asset.Statut.EN_STOCK,
+            structure_actuelle=self.magasin,
+        )
+        self.user = User.objects.create_user(
+            username="gestionnaire_transit",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+
+    def test_forms_do_not_offer_transit_choices(self):
+        asset_statuses = [value for value, _ in AssetForm().fields["statut"].choices]
+        movement_types = [value for value, _ in StockMovementForm().fields["type"].choices]
+
+        self.assertNotIn(Asset.Statut.EN_TRANSIT, asset_statuses)
+        self.assertNotIn(StockMovement.Type.TRANSIT, movement_types)
+        self.assertNotIn(StockMovement.Type.CONFIRMATION, movement_types)
+
+    def test_movement_list_hides_legacy_transit_records(self):
+        StockMovement.objects.create(
+            type=StockMovement.Type.TRANSIT,
+            bien=self.asset,
+            quantite=Decimal("1"),
+            provenance=self.magasin,
+            destination=self.service,
+            responsable="Gestionnaire test",
+            statut=StockMovement.Statut.EN_TRANSIT,
+        )
+
+        response = self.client.get(reverse("movement_list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Reception en transit")
+        self.assertNotContains(response, "En transit")
+
+
+class MovementDisplayTests(TestCase):
+    def test_movement_list_displays_asset_material_name_without_inventory_code(self):
+        magasin = Structure.objects.create(
+            nom="Magasin regional DREPPNF Yaadga",
+            type=Structure.Type.MAGASIN,
+        )
+        category = Category.objects.create(
+            code="NF-MOTO",
+            nom="Materiel roulant",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        material = Material.objects.create(
+            nom="Moto de service",
+            categorie=category,
+        )
+        asset = Asset.objects.create(
+            materiel=material,
+            code_matricule="DEMO-MOTO-2026-001",
+            statut=Asset.Statut.EN_STOCK,
+            structure_actuelle=magasin,
+        )
+        movement = StockMovement.objects.create(
+            type=StockMovement.Type.HORS_USAGE,
+            bien=asset,
+            quantite=Decimal("1"),
+            provenance=magasin,
+            destination=magasin,
+            responsable="Gestionnaire test",
+        )
+        user = User.objects.create_user(
+            username="gestionnaire_mouvement",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("movement_list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Moto de service")
+        self.assertNotContains(response, "DEMO-MOTO-2026-001")
+        self.assertEqual(movement.libelle_materiel, "Moto de service")
+        self.assertEqual(str(movement), "Mise hors usage - Moto de service")
+
+
+class MovementFormDirectInputTests(TestCase):
+    def setUp(self):
+        self.magasin = Structure.objects.create(
+            nom="Magasin mouvement",
+            type=Structure.Type.MAGASIN,
+        )
+        self.service = Structure.objects.create(
+            nom="Service mouvement",
+            type=Structure.Type.SERVICE,
+        )
+        self.fongible = Category.objects.create(
+            code="F-MVT",
+            nom="Fongible mouvement",
+            nature=Category.Nature.FONGIBLE,
+        )
+        self.non_fongible = Category.objects.create(
+            code="NF-MVT",
+            nom="Non fongible mouvement",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        self.material = Material.objects.create(
+            nom="Stylo mouvement",
+            categorie=self.fongible,
+        )
+        self.asset_material = Material.objects.create(
+            nom="Ordinateur mouvement",
+            categorie=self.non_fongible,
+        )
+        self.stock = StockItem.objects.create(
+            materiel=self.material,
+            quantite_disponible=Decimal("8"),
+            emplacement=self.magasin,
+        )
+        self.asset = Asset.objects.create(
+            materiel=self.asset_material,
+            code_matricule="MVT-NF-001",
+            immatriculation="11AA4502 BF",
+            statut=Asset.Statut.EN_STOCK,
+            structure_actuelle=self.magasin,
+        )
+        self.user = User.objects.create_user(
+            username="gestionnaire_form_mouvement",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+
+    def test_movement_form_uses_direct_inputs_for_linked_fields(self):
+        response = self.client.get(
+            reverse("movement_create"),
+            {
+                "materiel": self.material.pk,
+                "bien": self.asset.pk,
+                "provenance": self.magasin.pk,
+                "destination": self.service.pk,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '<select name="materiel"')
+        self.assertNotContains(response, '<select name="bien"')
+        self.assertNotContains(response, '<select name="provenance"')
+        self.assertNotContains(response, '<select name="destination"')
+        self.assertContains(response, 'value="Stylo mouvement"')
+        self.assertContains(response, 'value="Ordinateur mouvement"')
+        self.assertContains(response, 'value="Magasin mouvement"')
+        self.assertContains(response, 'value="Service mouvement"')
+
+    def test_movement_form_saves_fongible_movement_from_direct_text(self):
+        response = self.client.post(
+            reverse("movement_create"),
+            {
+                "date": "2026-07-23",
+                "type": StockMovement.Type.SORTIE_MAGASIN,
+                "materiel": "Stylo mouvement",
+                "quantite": "3",
+                "provenance": "Magasin mouvement",
+                "destination": "Service mouvement",
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("movement_list"))
+        self.stock.refresh_from_db()
+        self.assertEqual(self.stock.quantite_disponible, Decimal("5.00"))
+
+    def test_movement_form_saves_asset_movement_from_direct_text(self):
+        response = self.client.post(
+            reverse("movement_create"),
+            {
+                "date": "2026-07-23",
+                "type": StockMovement.Type.AFFECTATION,
+                "bien": "11AA4502 BF",
+                "quantite": "1",
+                "provenance": "Magasin mouvement",
+                "destination": "Service mouvement",
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("movement_list"))
+        self.asset.refresh_from_db()
+        self.assertEqual(self.asset.statut, Asset.Statut.AFFECTE)
+        self.assertEqual(self.asset.structure_actuelle, self.service)
+
+    def test_movement_form_rejects_unknown_structure(self):
+        form = StockMovementForm(
+            data={
+                "date": "2026-07-23",
+                "type": StockMovement.Type.SORTIE_MAGASIN,
+                "materiel": "Stylo mouvement",
+                "quantite": "1",
+                "provenance": "Magasin mouvement",
+                "destination": "Structure jamais créée",
+                "responsable": "Gestionnaire test",
+            }
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("destination", form.errors)
+        self.assertFalse(
+            Structure.all_objects.filter(nom="Structure jamais créée").exists()
+        )
+
+
+@override_settings(
+    MAX_UPLOAD_SIZE=1024,
+    ALLOWED_UPLOAD_EXTENSIONS=["pdf", "png"],
+)
+class UploadValidatorTests(TestCase):
+    def test_rejects_oversized_file(self):
+        big_file = SimpleUploadedFile("scan.pdf", b"x" * 2048, content_type="application/pdf")
+        with self.assertRaises(ValidationError):
+            validate_upload(big_file)
+
+    def test_rejects_disallowed_extension(self):
+        script = SimpleUploadedFile("scan.exe", b"x", content_type="application/octet-stream")
+        with self.assertRaises(ValidationError):
+            validate_upload(script)
+
+    def test_accepts_allowed_small_file(self):
+        ok_file = SimpleUploadedFile("scan.pdf", b"x" * 10, content_type="application/pdf")
+        validate_upload(ok_file)
+
+
+class DashboardReceivedQuantityTests(TestCase):
+    def test_reception_and_entry_movement_are_not_counted_twice(self):
+        magasin = Structure.objects.create(nom="Magasin dedup", type=Structure.Type.MAGASIN)
+        fongible = Category.objects.create(
+            code="F-DEDUP", nom="Fongible dedup", nature=Category.Nature.FONGIBLE
+        )
+        papier = Material.objects.create(
+            nom="Rame de papier dedup", categorie=fongible, unite_mesure="Rame"
+        )
+        StockMovement.objects.create(
+            type=StockMovement.Type.ENTREE_MAGASIN,
+            materiel=papier,
+            quantite=Decimal("30"),
+            destination=magasin,
+            date=date(2026, 3, 1),
+            responsable="Gestionnaire test",
+            is_applied=True,
+        )
+        from .models import Reception
+
+        Reception.objects.create(
+            reference="REC-DEDUP-001",
+            materiel=papier,
+            quantite=Decimal("30"),
+            structure_destination=magasin,
+            responsable="Gestionnaire test",
+            date=date(2026, 3, 1),
+            statut=Reception.Statut.RECU,
+        )
+        user = User.objects.create_user(
+            username="dedup", password="Secret@2026", is_superuser=True
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("dashboard"), {"annee": "2026"})
+
+        self.assertEqual(response.status_code, 200)
+        received = {
+            row["key"]: row["received"] for row in response.context["annual_need_chart"]
+        }
+        self.assertEqual(received.get("rame_papier"), 30)
+
+
+class QuickRegistrationTests(TestCase):
+    def setUp(self):
+        self.magasin = Structure.objects.create(
+            nom="Magasin rapide",
+            type=Structure.Type.MAGASIN,
+        )
+        self.service = Structure.objects.create(
+            nom="Service beneficiaire",
+            type=Structure.Type.SERVICE,
+        )
+        self.fongible = Category.objects.create(
+            code="FON-RAP",
+            nom="Fongible rapide",
+            nature=Category.Nature.FONGIBLE,
+        )
+        self.non_fongible = Category.objects.create(
+            code="NF-RAP",
+            nom="Non fongible rapide",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        self.user = User.objects.create_user(
+            username="gestionnaire_rapide",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+
+    def test_quick_register_initial_form_hides_other_fields_and_blank_choices(self):
+        response = self.client.get(reverse("quick_register"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "---------")
+        self.assertNotContains(response, "<select name=\"categorie\"")
+        self.assertNotContains(response, "<select name=\"magasin\"")
+        self.assertNotContains(response, "<select name=\"structure_destination\"")
+        self.assertNotContains(response, "Nouvelle catégorie")
+        self.assertNotContains(response, "Nouveau magasin")
+        self.assertNotContains(response, "Nouvelle structure bénéficiaire")
+        self.assertNotContains(response, "Type de la nouvelle structure")
+        self.assertContains(response, 'name="date_enregistrement"')
+        self.assertContains(response, "Immatriculation")
+
+    def test_quick_register_fongible_creates_stock_entry(self):
+        response = self.client.post(
+            reverse("quick_register"),
+            {
+                "nature": Category.Nature.FONGIBLE,
+                "date_enregistrement": "2026-07-23",
+                "designation_materiel": "Craie blanche",
+                "categorie": self.fongible.nom,
+                "unite_mesure": "Boite",
+                "seuil_minimal": "5",
+                "quantite_initiale": "25",
+                "magasin": self.magasin.nom,
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("stock_list"))
+        stock = StockItem.objects.get(materiel__nom="Craie blanche")
+        self.assertEqual(stock.quantite_disponible, Decimal("25.00"))
+        movement = StockMovement.objects.get(
+            materiel=stock.materiel,
+            type=StockMovement.Type.ENTREE_MAGASIN,
+            is_applied=True,
+        )
+        self.assertEqual(movement.date, date(2026, 7, 23))
+
+    def test_quick_register_restores_inactive_fongible_stock(self):
+        material = Material.objects.create(
+            nom="Gomme rapide",
+            categorie=self.fongible,
+            unite_mesure="Unite",
+        )
+        stock = StockItem.objects.create(
+            materiel=material,
+            quantite_disponible=Decimal("99"),
+            emplacement=self.magasin,
+        )
+        stock.delete()
+
+        response = self.client.post(
+            reverse("quick_register"),
+            {
+                "nature": Category.Nature.FONGIBLE,
+                "designation_materiel": "Gomme rapide",
+                "categorie": self.fongible.nom,
+                "unite_mesure": "Unite",
+                "seuil_minimal": "5",
+                "quantite_initiale": "4",
+                "magasin": self.magasin.nom,
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("stock_list"))
+        restored_stock = StockItem.objects.get(materiel=material)
+        self.assertEqual(StockItem.all_objects.filter(materiel=material).count(), 1)
+        self.assertTrue(restored_stock.is_active)
+        self.assertEqual(restored_stock.quantite_disponible, Decimal("4.00"))
+
+    def test_quick_register_non_fongible_can_assign_asset(self):
+        response = self.client.post(
+            reverse("quick_register"),
+            {
+                "nature": Category.Nature.NON_FONGIBLE,
+                "designation_materiel": "Ordinateur bureau",
+                "categorie": self.non_fongible.nom,
+                "unite_mesure": "Unite",
+                "code_matricule": "UVBF-TEST-001",
+                "etat": Asset.Etat.BON,
+                "immatriculation": "11AA4502 BF",
+                "action": "AFFECTER",
+                "magasin": self.magasin.nom,
+                "structure_destination": self.service.nom,
+                "detenteur": "Agent test",
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("movement_list"))
+        asset = Asset.objects.get(code_matricule="UVBF-TEST-001")
+        self.assertEqual(asset.statut, Asset.Statut.AFFECTE)
+        self.assertEqual(asset.structure_actuelle, self.service)
+        self.assertEqual(asset.detenteur, "Agent test")
+        self.assertEqual(asset.immatriculation, "11AA4502 BF")
+
+        self.assertTrue(
+            StockMovement.objects.filter(
+                bien=asset,
+                type=StockMovement.Type.AFFECTATION,
+                destination=self.service,
+                is_applied=True,
+            ).exists()
+        )
+
+    def test_quick_register_non_fongible_stock_redirects_to_stock_list(self):
+        response = self.client.post(
+            reverse("quick_register"),
+            {
+                "nature": Category.Nature.NON_FONGIBLE,
+                "designation_materiel": "Projecteur stock",
+                "categorie": self.non_fongible.nom,
+                "unite_mesure": "Unite",
+                "code_matricule": "UVBF-STOCK-001",
+                "etat": Asset.Etat.BON,
+                "action": "STOCKER",
+                "magasin": self.magasin.nom,
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("stock_list"))
+        stock_page = self.client.get(reverse("stock_list"))
+        self.assertContains(stock_page, "UVBF-STOCK-001")
+        self.assertContains(stock_page, "Projecteur stock")
+
+    def test_quick_register_fongible_can_assign_quantity(self):
+        response = self.client.post(
+            reverse("quick_register"),
+            {
+                "nature": Category.Nature.FONGIBLE,
+                "designation_materiel": "RAM de papier",
+                "categorie": self.fongible.nom,
+                "unite_mesure": "Rame",
+                "seuil_minimal": "5",
+                "quantite_initiale": "12",
+                "action": "AFFECTER",
+                "magasin": self.magasin.nom,
+                "structure_destination": self.service.nom,
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("movement_list"))
+        stock = StockItem.objects.get(materiel__nom="RAM de papier")
+        self.assertEqual(stock.quantite_disponible, Decimal("0.00"))
+        self.assertTrue(
+            StockMovement.objects.filter(
+                materiel=stock.materiel,
+                type=StockMovement.Type.ENTREE_MAGASIN,
+                quantite=Decimal("12.00"),
+                is_applied=True,
+            ).exists()
+        )
+        self.assertTrue(
+            StockMovement.objects.filter(
+                materiel=stock.materiel,
+                type=StockMovement.Type.AFFECTATION,
+                destination=self.service,
+                quantite=Decimal("12.00"),
+                is_applied=True,
+            ).exists()
+        )
+        dashboard = self.client.get(reverse("dashboard"))
+        distribution = dashboard.context["distribution_sections"]
+        self.assertTrue(
+            any(
+                section["material"] == stock.materiel
+                and any(row["structure"] == self.service.nom and row["quantity"] == 12 for row in section["rows"])
+                for section in distribution
+            )
+        )
+
+    def test_quick_register_creates_typed_category(self):
+        response = self.client.post(
+            reverse("quick_register"),
+            {
+                "nature": Category.Nature.FONGIBLE,
+                "designation_materiel": "Registre courrier",
+                "categorie": "Documents administratifs",
+                "unite_mesure": "Unite",
+                "seuil_minimal": "3",
+                "quantite_initiale": "10",
+                "magasin": self.magasin.nom,
+                "responsable": "Gestionnaire test",
+            },
+        )
+
+        self.assertRedirects(response, reverse("stock_list"))
+        category = Category.objects.get(nom="Documents administratifs")
+        material = Material.objects.get(nom="Registre courrier")
+        self.assertEqual(material.categorie, category)
+        self.assertEqual(category.nature, Category.Nature.FONGIBLE)

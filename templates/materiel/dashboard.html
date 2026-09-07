@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Tableau de bord - {{ app_title }}{% endblock %}
+{% block page_title %}Tableau de bord{% endblock %}
+{% block content %}
+  <form class="filter-bar" method="get">
+    <label>Mois <input type="number" name="mois" min="1" max="12" value="{{ mois|default:'' }}"></label>
+    <label>Année <input type="number" name="annee" min="2020" max="2100" value="{{ annee|default:'' }}"></label>
+    <button type="submit" class="btn btn-primary">Filtrer</button>
+  </form>
+
+  {% if can_manage %}
+    <section class="workflow-strip">
+      <div>
+        <span>Parcours principal</span>
+        <strong>Enregistrer un matériel puis le stocker ou l'affecter</strong>
+      </div>
+      <a href="{% url 'quick_register' %}" class="btn btn-primary">Ouvrir</a>
+    </section>
+  {% endif %}
+
+  {% if can_manage and priority_materials %}
+    <section class="panel dashboard-needs">
+      <div class="panel-header">
+        <h2>Besoins annuels prioritaires</h2>
+      </div>
+      <form method="post" class="needs-form">
+        {% csrf_token %}
+        <label>
+          Année de référence
+          <input type="number" name="besoin_annee" min="2020" max="2100" value="{{ annee }}">
+        </label>
+        {% for item in annual_need_chart %}
+          <label>
+            {{ item.label }}
+            <input type="number" step="0.01" min="0" name="besoin_{{ item.material.pk }}" value="{{ item.need_input }}">
+          </label>
+        {% endfor %}
+        <button type="submit" class="btn btn-primary">Enregistrer</button>
+      </form>
+    </section>
+  {% endif %}
+
+  <section class="dashboard-grid">
+    <article class="panel panel-wide">
+      <div class="panel-header">
+        <h2>Besoins annuels / quantités reçues</h2>
+      </div>
+      <div class="chart-legend">
+        <span><i class="legend-swatch need"></i> Besoin annuel</span>
+        <span><i class="legend-swatch received"></i> Quantité reçue</span>
+      </div>
+      <div class="vertical-chart annual-comparison">
+        {% for item in annual_need_chart %}
+          <div class="vertical-group target-{{ item.key }}">
+            <div class="vertical-bars paired">
+              <div class="vertical-bar-wrap">
+                <div class="vertical-track"><i class="vertical-fill need" style="height: {{ item.need_height }}%"></i></div>
+                <strong>{{ item.need }}</strong>
+                <span>Besoin</span>
+              </div>
+              <div class="vertical-bar-wrap">
+                <div class="vertical-track"><i class="vertical-fill received" style="height: {{ item.received_height }}%"></i></div>
+                <strong>{{ item.received }}</strong>
+                <span>Reçu</span>
+              </div>
+            </div>
+            {% if item.has_gap %}
+              <div class="gap-pill {{ item.gap_kind }}">
+                {{ item.gap_label }} : {{ item.gap }}
+              </div>
+            {% else %}
+              <div class="gap-pill balanced">Écart : 0</div>
+            {% endif %}
+            <div class="vertical-label">
+              <strong>{{ item.label }}</strong>
+              <small>{{ item.unit }}</small>
+            </div>
+          </div>
+        {% empty %}
+          <p class="empty">Aucun matériel fongible enregistré.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </section>
+
+  <section class="distribution-grid">
+    {% for section in distribution_sections %}
+      <article class="panel target-{{ section.key }}">
+        <div class="panel-header">
+          <h2>Répartition des {{ section.label }} par structure</h2>
+        </div>
+        <div class="chart-legend">
+          <span><i class="legend-swatch structure"></i> Quantité affectée</span>
+        </div>
+        <div class="vertical-chart distribution-vertical">
+          {% for row in section.rows %}
+            <div class="vertical-group">
+              <div class="vertical-bars">
+                <div class="vertical-bar-wrap">
+                  <div class="vertical-track"><i class="vertical-fill structure {{ section.key }}" style="height: {{ row.height }}%"></i></div>
+                  <strong>{{ row.quantity }}</strong>
+                </div>
+              </div>
+              <div class="vertical-label">
+                <strong>{{ row.structure }}</strong>
+                <small>{{ section.unit }}</small>
+              </div>
+            </div>
+          {% empty %}
+            <p class="empty">Aucune affectation.</p>
+          {% endfor %}
+        </div>
+      </article>
+    {% empty %}
+      <article class="panel panel-wide">
+        <p class="empty">Aucune donnée d'affectation.</p>
+      </article>
+    {% endfor %}
+  </section>
+
+  <section class="dashboard-grid">
+    <article class="panel">
+      <div class="panel-header">
+        <h2>Alertes stock</h2>
+        <a href="{% url 'stock_list' %}" class="btn btn-ghost">Voir</a>
+      </div>
+      <div class="list-stack">
+        {% for item in low_stock %}
+          <div class="list-row danger">
+            <span>{{ item.materiel.nom }}</span>
+            <strong>{{ item.quantite_disponible|floatformat:0 }} / seuil {{ item.materiel.seuil_minimal|floatformat:0 }}</strong>
+          </div>
+        {% empty %}
+          <p class="empty">Aucune alerte de stock.</p>
+        {% endfor %}
+      </div>
+    </article>
+    <article class="panel">
+      <div class="panel-header">
+        <h2>Derniers mouvements</h2>
+        <a href="{% url 'movement_list' %}" class="btn btn-ghost">Voir</a>
+      </div>
+      <div class="list-stack">
+        {% for item in recent_movements %}
+          <div class="list-row">
+            <span>{{ item.date|date:"d/m/Y" }} - {{ item.get_type_display }}</span>
+            <strong>{{ item.quantite|floatformat:0 }}</strong>
+          </div>
+        {% empty %}
+          <p class="empty">Aucun mouvement.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </section>
+{% endblock %}

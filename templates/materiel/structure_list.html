@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block page_title %}Structures{% endblock %}
+{% block content %}
+  {% url 'structure_create' as create_url %}
+  {% include "materiel/_search_actions.html" %}
+  <section class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Nom</th><th>Type</th><th>Province</th><th>Responsable</th><th></th></tr></thead>
+        <tbody>
+          {% for item in object_list %}
+            <tr>
+              <td>{{ item.nom }}</td>
+              <td>{{ item.get_type_display }}</td>
+              <td>{{ item.province|default:"-" }}</td>
+              <td>{{ item.responsable|default:"-" }}</td>
+              <td class="actions">
+                {% if can_manage %}
+                  <a href="{% url 'structure_update' item.pk %}" class="btn btn-small">Modifier</a>
+                  <a href="{% url 'structure_delete' item.pk %}" class="btn btn-small btn-danger">Supprimer</a>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}<tr><td colspan="5" class="empty">Aucune structure.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% include "materiel/_pagination.html" %}
+{% endblock %}

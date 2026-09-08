@@ -2,3 +2,5 @@
 Django~=5.2.0        # série LTS
 psycopg[binary]~=3.2.0
 reportlab~=4.2.0
+whitenoise~=6.8        # fichiers statiques sans nginx
+waitress~=3.0          # serveur WSGI (Windows/local)

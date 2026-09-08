@@ -42,6 +42,32 @@ Hors mode debug la commande est refusee (utilisez `--force` en connaissance de c
 - Les fichiers justificatifs sont limites en taille (`DJANGO_MAX_UPLOAD_SIZE`, 5 Mo par
   defaut) et en extension (`DJANGO_ALLOWED_UPLOAD_EXTENSIONS`).
 
+## Deploiement local (reseau du bureau)
+
+Pour faire tourner l'application en conditions reelles sur un poste Windows,
+accessible aux autres machines du reseau local, avec `DJANGO_DEBUG=0` :
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+.\run-local.ps1
+```
+
+`run-local.ps1` :
+
+- genere une cle secrete la premiere fois et la conserve dans `.secret_key`
+  (non versionne) ;
+- detecte l'IP LAN, configure `DJANGO_ALLOWED_HOSTS` / `DJANGO_CSRF_TRUSTED_ORIGINS` ;
+- applique les migrations et `collectstatic` ;
+- sert l'application avec **Waitress** (serveur WSGI) sur le port 8080, les
+  fichiers statiques etant servis par **WhiteNoise** (aucun nginx requis).
+
+Ouvrez le port 8080 dans le Pare-feu Windows pour l'acces depuis les autres
+postes. Au premier lancement, creez un compte : `python manage.py createsuperuser`.
+
+Pour un usage multi-utilisateurs durable : passez sur PostgreSQL
+(`DB_ENGINE=postgres`), lancez Waitress comme service Windows (NSSM) et planifiez
+`sauvegarder_base`.
+
 ## Sauvegarde locale
 
 ```powershell

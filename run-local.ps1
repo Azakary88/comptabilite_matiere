@@ -33,7 +33,12 @@ if (-not $LanIp) { $LanIp = "127.0.0.1" }
 $env:DJANGO_DEBUG = "0"
 $env:DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,$LanIp"
 $env:DJANGO_CSRF_TRUSTED_ORIGINS = "http://$LanIp`:$Port,http://localhost:$Port"
-$env:DJANGO_SECURE_SSL_REDIRECT = "0"   # pas de HTTPS en LAN
+# Pas de HTTPS en LAN : un cookie "Secure" ne serait jamais envoye par le
+# navigateur sur les autres postes (localhost/127.0.0.1 font exception, d'ou
+# une connexion qui semble marcher en local puis echoue en reseau).
+$env:DJANGO_SECURE_SSL_REDIRECT = "0"
+$env:DJANGO_SESSION_COOKIE_SECURE = "0"
+$env:DJANGO_CSRF_COOKIE_SECURE = "0"
 
 # --- Base de donnees / statiques -------------------------------------------
 & $python manage.py migrate --noinput

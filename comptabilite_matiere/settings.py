@@ -158,10 +158,14 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 # Durcissement automatique hors mode DEBUG (déploiement derrière HTTPS).
+# Les cookies "Secure" ne sont envoyés par le navigateur que sur une connexion
+# chiffrée : un déploiement HTTP simple (ex. run-local.ps1 sur le LAN) doit
+# désactiver DJANGO_SESSION_COOKIE_SECURE / DJANGO_CSRF_COOKIE_SECURE, sinon
+# la connexion échoue avec une erreur CSRF (le cookie n'est jamais transmis).
 if not DEBUG:
     SECURE_SSL_REDIRECT = env_flag("DJANGO_SECURE_SSL_REDIRECT", "1")
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = env_flag("DJANGO_SESSION_COOKIE_SECURE", "1")
+    CSRF_COOKIE_SECURE = env_flag("DJANGO_CSRF_COOKIE_SECURE", "1")
     SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "3600"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True

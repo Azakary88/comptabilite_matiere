@@ -2,8 +2,10 @@ import unicodedata
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q, Sum
@@ -30,6 +32,7 @@ from .forms import (
     StockItemForm,
     StockMovementForm,
     StructureForm,
+    UserAccountForm,
 )
 from .models import (
     AnnualMaterialNeed,
@@ -1044,3 +1047,81 @@ def cookies_test(request):
     if not probe_received:
         response.set_cookie("cookie_probe", "1", samesite="None", secure=True)
     return response
+
+
+class SuperuserRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """Reserve la vue aux superutilisateurs (gestion des comptes)."""
+
+    def test_func(self):
+        return self.request.user.is_superuser
+
+
+class UserAccountListView(SuperuserRequiredMixin, SearchMixin, ListView):
+    model = User
+    template_name = "materiel/user_list.html"
+    paginate_by = 25
+    search_fields = (
+        "username",
+        "first_name",
+        "last_name",
+        "profile_matiere__structure__nom",
+    )
+
+    def get_queryset(self):
+        return (
+            super()
+            .get_queryset()
+            .select_related("profile_matiere__structure")
+            .order_by("username")
+        )
+
+
+class UserAccountCreateView(SuperuserRequiredMixin, FormView):
+    form_class = UserAccountForm
+    template_name = "materiel/form.html"
+    success_url = reverse_lazy("user_list")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["form_title"] = "Nouveau compte"
+        context["submit_label"] = "Créer le compte"
+        return context
+
+    def form_valid(self, form):
+        user, _ = form.save(self.request.user)
+        messages.success(
+            self.request, f"Compte « {user.username} » créé."
+        )
+        return super().form_valid(form)
+
+
+class UserAccountUpdateView(SuperuserRequiredMixin, FormView):
+    form_class = UserAccountForm
+    template_name = "materiel/form.html"
+    success_url = reverse_lazy("user_list")
+
+    def get_target(self):
+        return get_object_or_404(User, pk=self.kwargs["pk"])
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["instance"] = self.get_target()
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["form_title"] = f"Compte : {self.get_target().username}"
+        context["submit_label"] = "Enregistrer"
+        return context
+
+    def form_valid(self, form):
+        user, password_changed = form.save(self.request.user)
+        if password_changed and user.pk == self.request.user.pk:
+            logout(self.request)
+            messages.success(
+                self.request,
+                "Votre mot de passe a été modifié — reconnectez-vous.",
+            )
+            return redirect("login")
+        messages.success(self.request, f"Compte « {user.username} » mis à jour.")
+        return super().form_valid(form)

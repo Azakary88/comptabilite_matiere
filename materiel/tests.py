@@ -1501,3 +1501,228 @@ class MovementConfirmTests(TestCase):
         self.assertEqual(post_response.status_code, 403)
         self.movement.refresh_from_db()
         self.assertEqual(self.movement.statut, StockMovement.Statut.ENREGISTRE)
+
+
+class BackButtonTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="gestionnaire_retour",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+
+    def test_list_pages_link_back_to_dashboard(self):
+        list_names = (
+            "structure_list",
+            "category_list",
+            "material_list",
+            "stock_list",
+            "asset_list",
+            "reception_list",
+            "movement_list",
+            "audit_list",
+        )
+        expected = (
+            'href="/" class="btn btn-ghost btn-small back-btn">← Retour'
+        )
+        for name in list_names:
+            with self.subTest(page=name):
+                response = self.client.get(reverse(name))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, expected)
+
+    def test_form_pages_link_back_to_their_list(self):
+        cases = (
+            ("structure_create", "structure_list"),
+            ("category_create", "category_list"),
+            ("material_create", "material_list"),
+            ("stock_create", "stock_list"),
+            ("asset_create", "asset_list"),
+            ("reception_create", "reception_list"),
+            ("movement_create", "movement_list"),
+        )
+        for form_name, list_name in cases:
+            with self.subTest(page=form_name):
+                response = self.client.get(reverse(form_name))
+                self.assertEqual(response.status_code, 200)
+                expected = (
+                    f'href="{reverse(list_name)}" '
+                    'class="btn btn-ghost btn-small back-btn">← Retour'
+                )
+                self.assertContains(response, expected)
+
+    def test_dashboard_and_login_have_no_back_button(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "← Retour")
+
+        self.client.logout()
+        response = self.client.get(reverse("login"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "← Retour")
+
+
+class UserAccountTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="super_comptes",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.structure = Structure.objects.create(
+            nom="Service comptes test",
+            type=Structure.Type.SERVICE,
+        )
+        self.client.force_login(self.admin)
+
+    def test_list_and_create_require_superuser(self):
+        plain = User.objects.create_user(
+            username="simple_comptes", password="Secret@2026"
+        )
+        self.client.force_login(plain)
+
+        self.assertEqual(self.client.get(reverse("user_list")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("user_create")).status_code, 403)
+
+    def test_superuser_sees_comptes_link_but_others_do_not(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, reverse("user_list"))
+
+        plain = User.objects.create_user(
+            username="sans_lien_comptes", password="Secret@2026"
+        )
+        self.client.force_login(plain)
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, reverse("user_list"))
+
+    def test_create_account_sets_role_structure_and_password(self):
+        response = self.client.post(
+            reverse("user_create"),
+            {
+                "username": "kabore.j",
+                "first_name": "Jean",
+                "last_name": "Kaboré",
+                "role": UserProfile.Role.CHEF_SERVICE,
+                "structure": self.structure.nom,
+                "telephone": "70000001",
+                "password1": "MotDePasse2026!",
+                "password2": "MotDePasse2026!",
+                "is_active": "on",
+            },
+        )
+
+        self.assertRedirects(response, reverse("user_list"))
+        user = User.objects.get(username="kabore.j")
+        self.assertTrue(user.check_password("MotDePasse2026!"))
+        self.assertTrue(user.is_active)
+        self.assertEqual(user.first_name, "Jean")
+        profile = user.profile_matiere
+        self.assertEqual(profile.role, UserProfile.Role.CHEF_SERVICE)
+        self.assertEqual(profile.structure, self.structure)
+        self.assertEqual(profile.telephone, "70000001")
+
+    def test_create_rejects_duplicate_username_and_password_mismatch(self):
+        User.objects.create_user(username="existant", password="Secret@2026")
+
+        response = self.client.post(
+            reverse("user_create"),
+            {
+                "username": "existant",
+                "role": UserProfile.Role.AUDITEUR,
+                "structure": "",
+                "password1": "PremierMot2026",
+                "password2": "SecondMot2026!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        errors = response.context["form"].errors
+        self.assertIn("username", errors)
+        self.assertIn("password2", errors)
+        self.assertEqual(User.objects.filter(username="existant").count(), 1)
+
+    def test_create_rejects_unknown_structure(self):
+        response = self.client.post(
+            reverse("user_create"),
+            {
+                "username": "inconnu.s",
+                "role": UserProfile.Role.AUDITEUR,
+                "structure": "Structure fantôme",
+                "password1": "MotDePasse2026!",
+                "password2": "MotDePasse2026!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("structure", response.context["form"].errors)
+        self.assertFalse(User.objects.filter(username="inconnu.s").exists())
+
+    def test_edit_without_password_keeps_existing_password(self):
+        target = User.objects.create_user(
+            username="editables", password="AncienMot2026"
+        )
+
+        response = self.client.post(
+            reverse("user_update", args=[target.pk]),
+            {
+                "username": "editables",
+                "first_name": "",
+                "last_name": "",
+                "role": UserProfile.Role.GESTIONNAIRE_PROVINCIAL,
+                "structure": "",
+                "telephone": "70000002",
+                "password1": "",
+                "password2": "",
+                "is_active": "on",
+            },
+        )
+
+        self.assertRedirects(response, reverse("user_list"))
+        target.refresh_from_db()
+        self.assertTrue(target.check_password("AncienMot2026"))
+        self.assertEqual(
+            target.profile_matiere.role,
+            UserProfile.Role.GESTIONNAIRE_PROVINCIAL,
+        )
+        self.assertEqual(target.profile_matiere.telephone, "70000002")
+
+    def test_deactivated_account_cannot_authenticate(self):
+        target = User.objects.create_user(
+            username="desactive", password="Secret@2026"
+        )
+
+        self.client.post(
+            reverse("user_update", args=[target.pk]),
+            {
+                "username": "desactive",
+                "role": UserProfile.Role.AUDITEUR,
+                "structure": "",
+                "telephone": "",
+                "password1": "",
+                "password2": "",
+            },
+        )
+
+        from django.contrib.auth import authenticate
+
+        target.refresh_from_db()
+        self.assertFalse(target.is_active)
+        self.assertFalse(
+            authenticate(username="desactive", password="Secret@2026")
+        )
+
+    def test_account_pages_have_back_button(self):
+        response = self.client.get(reverse("user_list"))
+        self.assertContains(
+            response,
+            'href="/" class="btn btn-ghost btn-small back-btn">← Retour',
+        )
+
+        response = self.client.get(reverse("user_create"))
+        self.assertContains(
+            response,
+            f'href="{reverse("user_list")}" '
+            'class="btn btn-ghost btn-small back-btn">← Retour',
+        )

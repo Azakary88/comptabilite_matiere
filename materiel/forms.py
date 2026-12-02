@@ -3,6 +3,7 @@ from pathlib import Path
 
 from django import forms
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import Q
@@ -19,6 +20,7 @@ from .models import (
     StockItem,
     StockMovement,
     Structure,
+    UserProfile,
 )
 from .services import audit
 
@@ -1029,6 +1031,141 @@ class QuickRegistrationForm(StyledFieldsMixin, forms.Form):
             message = "Bien non fongible enregistré en stock."
             redirect_to = "stock_list"
         return {"object": asset, "redirect": redirect_to, "message": message}
+
+
+class UserAccountForm(StyledFieldsMixin, forms.Form):
+    """Creation ou modification d'un compte utilisateur (superutilisateur)."""
+
+    username = forms.CharField(label="Nom d'utilisateur", max_length=150)
+    first_name = forms.CharField(label="Prénom", max_length=150, required=False)
+    last_name = forms.CharField(label="Nom", max_length=150, required=False)
+    role = forms.ChoiceField(label="Rôle", choices=UserProfile.Role.choices)
+    structure = forms.CharField(label="Structure", max_length=180, required=False)
+    telephone = forms.CharField(label="Téléphone", max_length=40, required=False)
+    password1 = forms.CharField(
+        label="Mot de passe",
+        widget=forms.PasswordInput,
+        required=False,
+    )
+    password2 = forms.CharField(
+        label="Confirmer le mot de passe",
+        widget=forms.PasswordInput,
+        required=False,
+    )
+    is_active = forms.BooleanField(
+        label="Compte actif",
+        required=False,
+        initial=True,
+    )
+
+    def __init__(self, *args, instance=None, **kwargs):
+        self.instance = instance
+        super().__init__(*args, **kwargs)
+        self.fields["role"].initial = UserProfile.Role.AUDITEUR
+        if instance and not self.is_bound:
+            profile = getattr(instance, "profile_matiere", None)
+            self.initial.setdefault("username", instance.username)
+            self.initial.setdefault("first_name", instance.first_name)
+            self.initial.setdefault("last_name", instance.last_name)
+            self.initial.setdefault("is_active", instance.is_active)
+            if profile:
+                self.initial.setdefault("role", profile.role)
+                self.initial.setdefault(
+                    "structure",
+                    profile.structure.nom if profile.structure_id else "",
+                )
+                self.initial.setdefault("telephone", profile.telephone)
+        self.apply_field_styles()
+        self.fields["structure"].widget = DatalistTextInput(
+            "dl-user-structure",
+            Structure.objects.order_by("nom").values_list("nom", flat=True),
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+
+        username = (cleaned.get("username") or "").strip()
+        if username:
+            duplicates = User.objects.filter(username__iexact=username)
+            if self.instance:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                self.add_error(
+                    "username", "Ce nom d'utilisateur existe déjà."
+                )
+            cleaned["username"] = username
+
+        structure_name = (cleaned.get("structure") or "").strip()
+        if structure_name:
+            structure = Structure.objects.filter(
+                nom__iexact=structure_name
+            ).first()
+            if not structure:
+                self.add_error(
+                    "structure",
+                    "Cette structure n'existe pas. Créez-la d'abord dans la "
+                    "rubrique Structures.",
+                )
+            else:
+                cleaned["structure_obj"] = structure
+        else:
+            cleaned["structure_obj"] = None
+
+        password1 = cleaned.get("password1") or ""
+        password2 = cleaned.get("password2") or ""
+        if self.instance is None and not password1:
+            self.add_error(
+                "password1", "Indiquez un mot de passe pour le nouveau compte."
+            )
+        if password1 or password2:
+            if password1 != password2:
+                self.add_error(
+                    "password2", "Les deux mots de passe ne coïncident pas."
+                )
+            elif len(password1) < 8:
+                self.add_error(
+                    "password1",
+                    "Le mot de passe doit contenir au moins 8 caractères.",
+                )
+        return cleaned
+
+    @transaction.atomic
+    def save(self, actor):
+        data = self.cleaned_data
+        structure = data.get("structure_obj")
+        details = {
+            "role": data["role"],
+            "structure": structure.nom if structure else "",
+        }
+        if self.instance:
+            user = self.instance
+            user.username = data["username"]
+            user.first_name = data["first_name"]
+            user.last_name = data["last_name"]
+            user.is_active = data["is_active"]
+            if data.get("password1"):
+                user.set_password(data["password1"])
+            user.save()
+            password_changed = bool(data.get("password1"))
+        else:
+            user = User.objects.create_user(
+                username=data["username"],
+                password=data["password1"],
+                first_name=data["first_name"],
+                last_name=data["last_name"],
+                is_active=data["is_active"],
+            )
+            password_changed = False
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.role = data["role"]
+        profile.structure = structure
+        profile.telephone = data["telephone"]
+        profile.save()
+        if self.instance and self.instance.pk:
+            audit(actor, AuditLog.Action.UPDATE, user, details)
+        else:
+            audit(actor, AuditLog.Action.CREATE, user, details)
+        return user, password_changed
 
 
 class ExcelImportForm(forms.Form):

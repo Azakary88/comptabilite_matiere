@@ -56,5 +56,16 @@ urlpatterns = [
         name="reception_document",
     ),
     path("audit/", views.AuditLogListView.as_view(), name="audit_list"),
+    path("comptes/", views.UserAccountListView.as_view(), name="user_list"),
+    path(
+        "comptes/ajouter/",
+        views.UserAccountCreateView.as_view(),
+        name="user_create",
+    ),
+    path(
+        "comptes/<int:pk>/modifier/",
+        views.UserAccountUpdateView.as_view(),
+        name="user_update",
+    ),
     path("cookies-test/", views.cookies_test, name="cookies_test"),
 ]

@@ -1110,3 +1110,9 @@ th {
     width: 100%;
   }
 }
+
+/* Bouton « Retour » de l'en-tête */
+.back-btn {
+  display: inline-block;
+  margin-bottom: 6px;
+}

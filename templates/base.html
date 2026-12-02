@@ -22,11 +22,17 @@
         <a href="{% url 'stock_list' %}" class="{% if request.resolver_match.url_name == 'stock_list' %}is-active{% endif %}">Stocks</a>
         <a href="{% url 'movement_list' %}" class="{% if request.resolver_match.url_name == 'movement_list' %}is-active{% endif %}">Mouvement</a>
         <a href="{% url 'structure_list' %}" class="{% if request.resolver_match.url_name == 'structure_list' %}is-active{% endif %}">Structures</a>
+        {% if user.is_superuser %}
+          <a href="{% url 'user_list' %}" class="{% if request.resolver_match.url_name == 'user_list' %}is-active{% endif %}">Comptes</a>
+        {% endif %}
       </nav>
     </aside>
     <div class="main-area">
       <header class="topbar">
         <div>
+          {% if back_url %}
+            <a href="{{ back_url }}" class="btn btn-ghost btn-small back-btn">← Retour</a>
+          {% endif %}
           <p class="eyebrow">SCM DREPPNF Yaadga</p>
           <h1>{% block page_title %}Tableau de bord{% endblock %}</h1>
         </div>

@@ -1,3 +1,4 @@
+import tempfile
 from datetime import date
 from decimal import Decimal
 
@@ -1320,3 +1321,98 @@ class FormSuggestionTests(TestCase):
         self.assertContains(response, 'list="dl-recept-fournisseur"')
         self.assertContains(response, '<option value="Fournisseur Yango">')
         self.assertContains(response, '<option value="Ouedraogo Awa">')
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="test_media_"))
+class DocumentAttachmentTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="gestionnaire_document",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+        fongible = Category.objects.create(
+            code="F-DOC",
+            nom="Fongible document",
+            nature=Category.Nature.FONGIBLE,
+        )
+        self.material = Material.objects.create(
+            nom="Papier document",
+            categorie=fongible,
+        )
+        self.movement = StockMovement.objects.create(
+            date=date(2026, 7, 23),
+            type=StockMovement.Type.ENTREE_MAGASIN,
+            materiel=self.material,
+            quantite=Decimal("5"),
+            responsable="Document test",
+            document=SimpleUploadedFile(
+                "bon-livraison.pdf",
+                b"%PDF-1.4 test",
+                content_type="application/pdf",
+            ),
+        )
+        self.reception = Reception.objects.create(
+            reference="REC-DOC-1",
+            materiel=self.material,
+            structure_destination=Structure.objects.create(
+                nom="Magasin document",
+                type=Structure.Type.MAGASIN,
+            ),
+            responsable="Document test",
+            justificatif=SimpleUploadedFile(
+                "facture.pdf",
+                b"%PDF-1.4 facture",
+                content_type="application/pdf",
+            ),
+        )
+
+    def test_movement_document_requires_authentication(self):
+        self.client.logout()
+
+        response = self.client.get(
+            reverse("movement_document", args=[self.movement.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+    def test_movement_document_is_served_inline(self):
+        response = self.client.get(
+            reverse("movement_document", args=[self.movement.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("inline", response.get("Content-Disposition", ""))
+        self.assertIn("application/pdf", response.get("Content-Type", ""))
+
+    def test_movement_without_document_returns_404(self):
+        movement = StockMovement.objects.create(
+            date=date(2026, 7, 23),
+            type=StockMovement.Type.ENTREE_MAGASIN,
+            materiel=self.material,
+            quantite=Decimal("1"),
+            responsable="Document test",
+        )
+
+        response = self.client.get(
+            reverse("movement_document", args=[movement.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_reception_document_is_served_inline(self):
+        response = self.client.get(
+            reverse("reception_document", args=[self.reception.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("inline", response.get("Content-Disposition", ""))
+        self.assertIn("application/pdf", response.get("Content-Type", ""))
+
+    def test_movement_list_shows_document_link(self):
+        response = self.client.get(reverse("movement_list"))
+
+        self.assertContains(
+            response, reverse("movement_document", args=[self.movement.pk])
+        )

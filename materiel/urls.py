@@ -45,6 +45,16 @@ urlpatterns = [
     path("mouvements/ajouter/", views.MovementCreateView.as_view(), name="movement_create"),
     path("mouvements/<int:pk>/confirmer/", views.confirm_movement, name="movement_confirm"),
     path("mouvements/<int:pk>/pdf/", views.movement_pdf, name="movement_pdf"),
+    path(
+        "mouvements/<int:pk>/document/",
+        views.movement_document,
+        name="movement_document",
+    ),
+    path(
+        "receptions/<int:pk>/document/",
+        views.reception_document,
+        name="reception_document",
+    ),
     path("audit/", views.AuditLogListView.as_view(), name="audit_list"),
     path("cookies-test/", views.cookies_test, name="cookies_test"),
 ]

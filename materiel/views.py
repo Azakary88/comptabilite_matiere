@@ -7,7 +7,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q, Sum
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -924,6 +924,43 @@ def confirm_movement(request, pk):
         messages.success(request, "Réception confirmée.")
         return redirect("movement_list")
     return render(request, "materiel/confirm_movement.html", {"movement": movement})
+
+
+@login_required
+def movement_document(request, pk):
+    """Sert le justificatif joint a un mouvement (apres connexion + perimetre)."""
+    movement = get_object_or_404(
+        scoped_movements(
+            request.user,
+            StockMovement.objects.select_related("materiel", "bien__materiel"),
+        ),
+        pk=pk,
+        is_active=True,
+    )
+    if not movement.document:
+        raise Http404("Aucun document joint a ce mouvement.")
+    return FileResponse(
+        movement.document.open("rb"),
+        as_attachment=False,
+        filename=movement.document.name.rsplit("/", 1)[-1],
+    )
+
+
+@login_required
+def reception_document(request, pk):
+    """Sert le justificatif joint a une reception (apres connexion + perimetre)."""
+    reception = get_object_or_404(
+        scoped_receptions(request.user, Reception.objects.all()),
+        pk=pk,
+        is_active=True,
+    )
+    if not reception.justificatif:
+        raise Http404("Aucun document joint a cette reception.")
+    return FileResponse(
+        reception.justificatif.open("rb"),
+        as_attachment=False,
+        filename=reception.justificatif.name.rsplit("/", 1)[-1],
+    )
 
 
 @login_required

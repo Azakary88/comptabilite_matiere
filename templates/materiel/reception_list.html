@@ -17,6 +17,9 @@
               <td>{{ item.structure_destination }}</td>
               <td><span class="badge">{{ item.get_statut_display }}</span></td>
               <td class="actions">
+                {% if item.justificatif %}
+                  <a href="{% url 'reception_document' item.pk %}" class="btn btn-small">📎 Voir</a>
+                {% endif %}
                 {% if can_manage %}
                   <a href="{% url 'reception_update' item.pk %}" class="btn btn-small">Modifier</a>
                   <a href="{% url 'reception_delete' item.pk %}" class="btn btn-small btn-danger">Supprimer</a>

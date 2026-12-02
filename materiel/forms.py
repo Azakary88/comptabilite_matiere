@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import Q
+from django.utils.html import format_html, format_html_join
 from django.utils.text import slugify
 from django.utils import timezone
 
@@ -28,6 +29,52 @@ OTHER_CHOICE = "__other__"
 def without_choice(choices, *excluded_values):
     excluded = {str(value) for value in excluded_values}
     return [(value, label) for value, label in choices if str(value) not in excluded]
+
+
+def person_suggestions():
+    """Noms de responsables/detenteurs/fournisseurs deja saisis en base."""
+    values = set()
+    for queryset in (
+        StockMovement.objects.exclude(responsable=""),
+        Structure.objects.exclude(responsable=""),
+        Reception.objects.exclude(responsable=""),
+    ):
+        values.update(queryset.values_list("responsable", flat=True))
+    return sorted(value.strip() for value in values if value and value.strip())
+
+
+class DatalistTextInput(forms.TextInput):
+    """Champ texte qui propose les valeurs existantes via un <datalist>.
+
+    Le widget est instancie a chaque creation de formulaire : les options sont
+    lues en base au moment du rendu, jamais partagees entre requetes.
+    """
+
+    def __init__(self, list_id, options=(), attrs=None):
+        merged = {
+            "class": "form-control",
+            "list": list_id,
+            "autocomplete": "off",
+            "autocapitalize": "none",
+            "spellcheck": "false",
+        }
+        if attrs:
+            merged.update(attrs)
+        super().__init__(attrs=merged)
+        self.list_id = list_id
+        self.options = [str(option) for option in options if option]
+
+    def render(self, name, value, attrs=None, renderer=None):
+        input_html = super().render(name, value, attrs, renderer)
+        options_html = format_html_join(
+            "", '<option value="{}">', ((option,) for option in self.options)
+        )
+        return format_html(
+            '{}<datalist id="{}">{}</datalist>',
+            input_html,
+            self.list_id,
+            options_html,
+        )
 
 
 class OtherModelChoiceField(forms.ModelChoiceField):
@@ -229,6 +276,24 @@ class StructureForm(BaseStyledForm):
             self.initial["parent"] = self._parent_initial_label(
                 self.initial.get("parent") or self.instance.parent_id
             )
+        self._attach_suggestions()
+
+    def _attach_suggestions(self):
+        self.fields["type"].widget = DatalistTextInput(
+            "dl-struct-type",
+            [label for _, label in Structure.Type.choices],
+        )
+        parents = Structure.objects.all()
+        if self.instance and self.instance.pk:
+            parents = parents.exclude(pk=self.instance.pk)
+        self.fields["parent"].widget = DatalistTextInput(
+            "dl-struct-parent",
+            parents.order_by("nom").values_list("nom", flat=True),
+        )
+        self.fields["responsable"].widget = DatalistTextInput(
+            "dl-struct-responsable",
+            person_suggestions(),
+        )
 
     def _clean_text(self, value):
         if not value:
@@ -364,6 +429,13 @@ class AssetForm(BaseStyledForm):
             Asset.Statut.choices,
             Asset.Statut.EN_TRANSIT,
         )
+        self.fields["detenteur"].widget = DatalistTextInput(
+            "dl-asset-detenteur",
+            Asset.objects.exclude(detenteur="")
+            .order_by("detenteur")
+            .values_list("detenteur", flat=True)
+            .distinct(),
+        )
 
 
 class ReceptionForm(BaseStyledForm):
@@ -394,6 +466,20 @@ class ReceptionForm(BaseStyledForm):
             "observation": "Observation",
             "justificatif": "Justificatif",
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["fournisseur"].widget = DatalistTextInput(
+            "dl-recept-fournisseur",
+            Reception.objects.exclude(fournisseur="")
+            .order_by("fournisseur")
+            .values_list("fournisseur", flat=True)
+            .distinct(),
+        )
+        self.fields["responsable"].widget = DatalistTextInput(
+            "dl-recept-responsable",
+            person_suggestions(),
+        )
 
 
 class StockMovementForm(BaseStyledForm):
@@ -439,6 +525,43 @@ class StockMovementForm(BaseStyledForm):
         )
         if not self.is_bound:
             self._prepare_direct_initials()
+        self._attach_suggestions()
+
+    def _attach_suggestions(self):
+        self.fields["materiel"].widget = DatalistTextInput(
+            "dl-mv-materiel",
+            Material.objects.filter(
+                categorie__nature=Category.Nature.FONGIBLE
+            )
+            .order_by("nom")
+            .values_list("nom", flat=True),
+        )
+        self.fields["bien"].widget = DatalistTextInput(
+            "dl-mv-bien",
+            (
+                f"{code} - {nom}"
+                for code, nom in Asset.objects.filter(
+                    materiel__categorie__nature=Category.Nature.NON_FONGIBLE
+                )
+                .order_by("code_matricule")
+                .values_list("code_matricule", "materiel__nom")
+            ),
+        )
+        structure_names = list(
+            Structure.objects.order_by("nom").values_list("nom", flat=True)
+        )
+        self.fields["provenance"].widget = DatalistTextInput(
+            "dl-mv-provenance",
+            structure_names,
+        )
+        self.fields["destination"].widget = DatalistTextInput(
+            "dl-mv-destination",
+            structure_names,
+        )
+        self.fields["responsable"].widget = DatalistTextInput(
+            "dl-mv-responsable",
+            person_suggestions(),
+        )
 
     def _prepare_direct_initials(self):
         if self.instance and self.instance.pk:

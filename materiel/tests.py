@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .forms import AssetForm, StockMovementForm, StructureForm
-from .models import AnnualMaterialNeed, Asset, Category, Material, StockItem, StockMovement, Structure, UserProfile
+from .models import AnnualMaterialNeed, Asset, Category, Material, Reception, StockItem, StockMovement, Structure, UserProfile
 from .validators import validate_upload
 
 
@@ -217,6 +217,22 @@ class StructureFormDirectInputTests(TestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn("type", form.errors)
+
+    def test_structure_form_suggests_existing_references(self):
+        Structure.objects.create(
+            nom="CEB suggestif",
+            type=Structure.Type.CEB,
+            responsable="Kaboré Mariam",
+        )
+
+        response = self.client.get(reverse("structure_create"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'list="dl-struct-parent"')
+        self.assertContains(response, '<datalist id="dl-struct-parent">')
+        self.assertContains(response, '<option value="CEB suggestif">')
+        self.assertContains(response, '<option value="École">')
+        self.assertContains(response, '<option value="Kaboré Mariam">')
 
 
 class DashboardAccessTests(TestCase):
@@ -624,6 +640,22 @@ class MovementFormDirectInputTests(TestCase):
         self.assertFalse(
             Structure.all_objects.filter(nom="Structure jamais créée").exists()
         )
+
+    def test_movement_form_suggests_existing_references(self):
+        response = self.client.get(reverse("movement_create"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'list="dl-mv-materiel"')
+        self.assertContains(response, 'list="dl-mv-bien"')
+        self.assertContains(response, 'list="dl-mv-provenance"')
+        self.assertContains(response, 'list="dl-mv-destination"')
+        self.assertContains(response, '<datalist id="dl-mv-materiel">')
+        self.assertContains(response, '<option value="Stylo mouvement">')
+        self.assertContains(
+            response, '<option value="MVT-NF-001 - Ordinateur mouvement">'
+        )
+        self.assertContains(response, '<option value="Magasin mouvement">')
+        self.assertContains(response, '<option value="Service mouvement">')
 
 
 @override_settings(
@@ -1231,3 +1263,60 @@ class ExcelImportTests(TestCase):
         self.assertEqual(response.status_code, 403)
         response = self.client.get(reverse("excel_import_template"))
         self.assertEqual(response.status_code, 403)
+
+
+class FormSuggestionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="gestionnaire_suggestions",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        self.client.force_login(self.user)
+        self.fongible = Category.objects.create(
+            code="F-SUG",
+            nom="Fongible suggestion",
+            nature=Category.Nature.FONGIBLE,
+        )
+        self.non_fongible = Category.objects.create(
+            code="NF-SUG",
+            nom="Non fongible suggestion",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        self.asset = Asset.objects.create(
+            materiel=Material.objects.create(
+                nom="Bureau suggestion",
+                categorie=self.non_fongible,
+            ),
+            code_matricule="SUG-NF-001",
+            detenteur="Traoré Salif",
+            statut=Asset.Statut.EN_STOCK,
+        )
+        Reception.objects.create(
+            reference="REC-SUG-1",
+            materiel=Material.objects.create(
+                nom="Papier suggestion",
+                categorie=self.fongible,
+            ),
+            structure_destination=Structure.objects.create(
+                nom="Magasin suggestion",
+                type=Structure.Type.MAGASIN,
+            ),
+            fournisseur="Fournisseur Yango",
+            responsable="Ouedraogo Awa",
+        )
+
+    def test_asset_form_suggests_detenteurs(self):
+        response = self.client.get(reverse("asset_create"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'list="dl-asset-detenteur"')
+        self.assertContains(response, '<option value="Traoré Salif">')
+
+    def test_reception_form_suggests_fournisseurs_and_responsables(self):
+        response = self.client.get(reverse("reception_create"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'list="dl-recept-fournisseur"')
+        self.assertContains(response, '<option value="Fournisseur Yango">')
+        self.assertContains(response, '<option value="Ouedraogo Awa">')

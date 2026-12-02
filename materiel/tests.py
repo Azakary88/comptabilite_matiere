@@ -1416,3 +1416,88 @@ class DocumentAttachmentTests(TestCase):
         self.assertContains(
             response, reverse("movement_document", args=[self.movement.pk])
         )
+
+
+class MovementConfirmTests(TestCase):
+    def setUp(self):
+        self.validator = User.objects.create_user(
+            username="validateur_mouvement",
+            password="Secret@2026",
+            is_superuser=True,
+        )
+        non_fongible = Category.objects.create(
+            code="NF-CNF",
+            nom="Non fongible confirmation",
+            nature=Category.Nature.NON_FONGIBLE,
+        )
+        self.asset = Asset.objects.create(
+            materiel=Material.objects.create(
+                nom="Ordinateur confirmation",
+                categorie=non_fongible,
+            ),
+            code_matricule="CNF-001",
+            statut=Asset.Statut.AFFECTE,
+        )
+        self.service = Structure.objects.create(
+            nom="Service destination confirmation",
+            type=Structure.Type.SERVICE,
+        )
+        self.movement = StockMovement.objects.create(
+            date=date(2026, 7, 23),
+            type=StockMovement.Type.AFFECTATION,
+            bien=self.asset,
+            quantite=Decimal("1"),
+            destination=self.service,
+            responsable="Confirm test",
+            created_by=self.validator,
+        )
+        self.client.force_login(self.validator)
+
+    def test_confirm_button_visible_for_validator(self):
+        response = self.client.get(reverse("movement_list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response, reverse("movement_confirm", args=[self.movement.pk])
+        )
+
+    def test_confirm_marks_movement_and_asset_received(self):
+        response = self.client.post(
+            reverse("movement_confirm", args=[self.movement.pk])
+        )
+
+        self.assertRedirects(response, reverse("movement_list"))
+        self.movement.refresh_from_db()
+        self.asset.refresh_from_db()
+        self.assertEqual(self.movement.statut, StockMovement.Statut.CONFIRME)
+        self.assertEqual(self.asset.statut, Asset.Statut.RECU)
+        self.assertEqual(self.asset.structure_actuelle, self.service)
+
+    def test_confirm_button_hidden_once_confirmed(self):
+        self.client.post(reverse("movement_confirm", args=[self.movement.pk]))
+
+        response = self.client.get(reverse("movement_list"))
+
+        self.assertNotContains(
+            response, reverse("movement_confirm", args=[self.movement.pk])
+        )
+
+    def test_non_validator_cannot_confirm_and_sees_no_button(self):
+        auditor = User.objects.create_user(
+            username="audit_confirmation",
+            password="Secret@2026",
+        )
+        self.client.force_login(auditor)
+
+        list_response = self.client.get(reverse("movement_list"))
+        self.assertEqual(list_response.status_code, 200)
+        self.assertNotContains(
+            list_response, reverse("movement_confirm", args=[self.movement.pk])
+        )
+
+        post_response = self.client.post(
+            reverse("movement_confirm", args=[self.movement.pk])
+        )
+        self.assertEqual(post_response.status_code, 403)
+        self.movement.refresh_from_db()
+        self.assertEqual(self.movement.statut, StockMovement.Statut.ENREGISTRE)

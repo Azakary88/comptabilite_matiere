@@ -46,16 +46,17 @@ a {
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
   display: block;
-  margin-bottom: 28px;
+  margin-bottom: 16px;
 }
 
 .brand img {
   width: 100%;
-  max-width: 236px;
+  max-width: 104px;
   height: auto;
   object-fit: contain;
   display: block;

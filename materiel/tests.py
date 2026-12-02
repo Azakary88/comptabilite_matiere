@@ -913,3 +913,300 @@ class QuickRegistrationTests(TestCase):
         material = Material.objects.get(nom="Registre courrier")
         self.assertEqual(material.categorie, category)
         self.assertEqual(category.nature, Category.Nature.FONGIBLE)
+
+
+def build_xlsx(sheets):
+    """Construit un classeur .xlsx en memoire : [(nom, lignes), ...]."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for name, rows in sheets:
+        worksheet = workbook.create_sheet(name)
+        for row in rows:
+            worksheet.append(row)
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+class ExcelImportTests(TestCase):
+    def setUp(self):
+        self.manager = User.objects.create_user(
+            username="gestionnaire_excel",
+            password="MotDePasse2026!",
+        )
+        profile = UserProfile.objects.get(user=self.manager)
+        profile.role = UserProfile.Role.GESTIONNAIRE_REGIONAL
+        profile.save()
+        self.viewer = User.objects.create_user(
+            username="lecteur_excel",
+            password="MotDePasse2026!",
+        )
+        self.client.login(
+            username="gestionnaire_excel", password="MotDePasse2026!"
+        )
+
+    def _upload(self, content, name="inventaire.xlsx"):
+        return self.client.post(
+            reverse("excel_import"),
+            {
+                "action": "upload",
+                "fichier": SimpleUploadedFile(
+                    name,
+                    content,
+                    content_type=(
+                        "application/vnd.openxmlformats-officedocument"
+                        ".spreadsheetml.sheet"
+                    ),
+                ),
+            },
+            follow=True,
+        )
+
+    def _sample_workbook(self):
+        return build_xlsx(
+            [
+                (
+                    "Structures",
+                    [
+                        [
+                            "Nom",
+                            "Type",
+                            "Province",
+                            "Commune",
+                            "Responsable",
+                        ],
+                        [
+                            "Magasin central de test",
+                            "Magasin régional",
+                            "Centre",
+                            "Yaadga",
+                            "M. Test",
+                        ],
+                    ],
+                ),
+                (
+                    "Materiels",
+                    [
+                        [
+                            "Nature",
+                            "Désignation",
+                            "Catégorie",
+                            "Unité de mesure",
+                            "Seuil minimal",
+                            "Quantité",
+                            "Magasin",
+                            "Code matricule",
+                            "État",
+                            "Statut",
+                            "Structure",
+                        ],
+                        [
+                            "Fongible",
+                            "Rame papier A4",
+                            "Fournitures de bureau",
+                            "Rame",
+                            5,
+                            20,
+                            "Magasin central de test",
+                            "",
+                            "",
+                            "",
+                            "",
+                        ],
+                        [
+                            "Non fongible",
+                            "Chaise de bureau",
+                            "Mobilier",
+                            "",
+                            "",
+                            "",
+                            "",
+                            "NF-MOB-001",
+                            "Bon état",
+                            "En stock",
+                            "Magasin central de test",
+                        ],
+                    ],
+                ),
+                (
+                    "Mouvements",
+                    [
+                        [
+                            "Date",
+                            "Type",
+                            "Désignation",
+                            "Quantité",
+                            "Provenance",
+                            "Destination",
+                            "Responsable",
+                        ],
+                        [
+                            "01/12/2026",
+                            "Sortie magasin",
+                            "Rame papier A4",
+                            3,
+                            "Magasin central de test",
+                            "Service comptabilité",
+                            "M. Test",
+                        ],
+                    ],
+                ),
+            ]
+        )
+
+    def test_template_download(self):
+        response = self.client.get(reverse("excel_import_template"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "spreadsheetml",
+            response["Content-Type"],
+        )
+        self.assertTrue(response.content.startswith(b"PK"))
+
+    def test_template_workbook_parses_without_error(self):
+        from io import BytesIO
+
+        from .excel_import import build_plan, template_file_bytes
+
+        plan = build_plan(BytesIO(template_file_bytes()))
+        self.assertEqual(plan["errors"], [])
+        self.assertGreaterEqual(len(plan["rows"]), 5)
+
+    def test_preview_then_confirm_creates_data(self):
+        response = self._upload(self._sample_workbook())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Aperçu")
+        plan = response.context["plan"]
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan["errors"], [])
+        # Magasin central + destination « Service comptabilité » du mouvement.
+        self.assertEqual(plan["estimation"]["structures"], 2)
+        self.assertEqual(plan["estimation"]["assets"], 1)
+        self.assertEqual(plan["estimation"]["stock_entries"], 1)
+        self.assertEqual(plan["estimation"]["movements"], 1)
+
+        response = self.client.post(
+            reverse("excel_import"), {"action": "confirm"}, follow=True
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Import terminé")
+
+        structure = Structure.objects.get(nom="Magasin central de test")
+        self.assertEqual(structure.type, Structure.Type.MAGASIN)
+
+        material = Material.objects.get(nom="Rame papier A4")
+        stock = material.stock
+        # 20 importes moins la sortie de 3.
+        self.assertEqual(stock.quantite_disponible, Decimal("17"))
+        self.assertEqual(stock.emplacement, structure)
+
+        asset = Asset.objects.get(code_matricule="NF-MOB-001")
+        self.assertEqual(asset.materiel.nom, "Chaise de bureau")
+        self.assertEqual(asset.etat, Asset.Etat.BON)
+        self.assertEqual(asset.statut, Asset.Statut.EN_STOCK)
+
+        sortie = StockMovement.objects.get(type=StockMovement.Type.SORTIE_MAGASIN)
+        self.assertTrue(sortie.is_applied)
+
+        self.assertNotIn("excel_import_plan", self.client.session)
+
+    def test_invalid_rows_are_reported_and_skipped(self):
+        content = build_xlsx(
+            [
+                (
+                    "Materiels",
+                    [
+                        ["Nature", "Désignation", "Catégorie", "Quantité"],
+                        ["Fongible", "", "Fournitures", 5],
+                        ["Fongible", "Cahier test", "Fournitures", 12],
+                        ["Fongible", "Stylo test", "Fournitures", "abc"],
+                    ],
+                ),
+            ]
+        )
+        response = self._upload(content)
+        plan = response.context["plan"]
+        self.assertEqual(len(plan["rows"]), 1)
+        self.assertEqual(len(plan["errors"]), 2)
+
+        response = self.client.post(
+            reverse("excel_import"), {"action": "confirm"}, follow=True
+        )
+        self.assertContains(response, "Import terminé")
+        self.assertEqual(Material.objects.filter(nom="Cahier test").count(), 1)
+        self.assertFalse(Material.objects.filter(nom="Stylo test").exists())
+
+    def test_reimport_does_not_double_stock_nor_assets(self):
+        self._upload(self._sample_workbook())
+        self.client.post(reverse("excel_import"), {"action": "confirm"})
+
+        response = self._upload(self._sample_workbook())
+        plan = response.context["plan"]
+        self.assertEqual(plan["estimation"]["stock_skipped"], 1)
+        self.assertEqual(plan["estimation"]["assets"], 0)
+
+        response = self.client.post(
+            reverse("excel_import"), {"action": "confirm"}, follow=True
+        )
+        self.assertContains(response, "Import terminé")
+
+        material = Material.objects.get(nom="Rame papier A4")
+        # Le stock n'est pas recompte : toujours 17 (20 - 3).
+        self.assertEqual(material.stock.quantite_disponible, Decimal("17"))
+        self.assertEqual(
+            Asset.objects.filter(code_matricule="NF-MOB-001").count(), 1
+        )
+
+    def test_missing_designation_blocks_movement_but_not_import(self):
+        content = build_xlsx(
+            [
+                (
+                    "Materiels",
+                    [
+                        ["Nature", "Désignation", "Catégorie", "Quantité"],
+                        ["Fongible", "Article fantome", "Fournitures", 4],
+                    ],
+                ),
+                (
+                    "Mouvements",
+                    [
+                        ["Date", "Type", "Désignation", "Quantité"],
+                        [
+                            "01/12/2026",
+                            "Sortie magasin",
+                            "Article inconnu",
+                            1,
+                        ],
+                    ],
+                ),
+            ]
+        )
+        response = self._upload(content)
+        plan = response.context["plan"]
+        self.assertEqual(len(plan["rows"]), 1)
+        self.assertEqual(len(plan["errors"]), 1)
+        self.assertIn("introuvable", plan["errors"][0]["message"])
+
+        response = self.client.post(
+            reverse("excel_import"), {"action": "confirm"}, follow=True
+        )
+        self.assertContains(response, "Import terminé")
+        self.assertFalse(
+            StockMovement.objects.filter(
+                type=StockMovement.Type.SORTIE_MAGASIN
+            ).exists()
+        )
+
+    def test_manager_only_access(self):
+        self.client.logout()
+        self.client.login(
+            username="lecteur_excel", password="MotDePasse2026!"
+        )
+        response = self.client.get(reverse("excel_import"))
+        self.assertEqual(response.status_code, 403)
+        response = self.client.get(reverse("excel_import_template"))
+        self.assertEqual(response.status_code, 403)

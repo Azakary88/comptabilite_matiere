@@ -17,6 +17,7 @@
         <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}is-active{% endif %}">Tableau de bord</a>
         {% if can_manage %}
           <a href="{% url 'quick_register' %}" class="{% if request.resolver_match.url_name == 'quick_register' %}is-active{% endif %}">Enregistrement</a>
+          <a href="{% url 'excel_import' %}" class="{% if request.resolver_match.url_name == 'excel_import' %}is-active{% endif %}">Import Excel</a>
         {% endif %}
         <a href="{% url 'stock_list' %}" class="{% if request.resolver_match.url_name == 'stock_list' %}is-active{% endif %}">Stocks</a>
         <a href="{% url 'movement_list' %}" class="{% if request.resolver_match.url_name == 'movement_list' %}is-active{% endif %}">Mouvement</a>

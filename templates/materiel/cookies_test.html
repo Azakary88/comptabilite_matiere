@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test des cookies — Compatibilite matiere</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; color: #1f2937; }
+    .ok { color: #15803d; font-weight: 700; font-size: 1.2rem; }
+    .ko { color: #b91c1c; font-weight: 700; font-size: 1.2rem; }
+    code { background: #f3f4f6; padding: .15em .4em; border-radius: 4px; }
+    ul { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: .75rem 1.5rem; }
+    .consigne { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: .75rem 1rem; margin-top: 1.5rem; }
+  </style>
+</head>
+<body>
+  <h1>Test des cookies</h1>
+  {% if probe_received %}
+    <p class="ok">✓ Témoin de cookie recu — les cookies fonctionnent dans ce contexte.</p>
+    <p>Le login devrait donc fonctionner. Si vous avez eu une erreur CSRF, rechargez la page
+    <code>/connexion/</code> une fois (pour recuperer un formulaire frais) puis connectez-vous.</p>
+  {% else %}
+    <p class="ko">✗ Témoin de cookie NON recu — ce contexte n'envoie pas les cookies au serveur.</p>
+    <div class="consigne">
+      <strong>Rechargez cette page une fois.</strong> Si le témoin devient ✓, tout va bien :
+      retournez sur <code>/connexion/</code>, rechargez-la, puis connectez-vous.
+      <br><br>
+      S'il reste ✗ après rechargement, ouvrez l'adresse dans un <strong>nouvel onglet</strong>
+      (copiez-collez l'URL dans la barre d'adresse, hors du cadre intégré) : le problème vient
+      alors du blocage des cookies tiers dans le cadre intégré.
+    </div>
+  {% endif %}
+  <h2>Cookies recus par le serveur</h2>
+  <ul>
+    {% for c in cookies %}
+      <li><code>{{ c }}</code></li>
+    {% empty %}
+      <li><em>(aucun)</em></li>
+    {% endfor %}
+  </ul>
+</body>
+</html>

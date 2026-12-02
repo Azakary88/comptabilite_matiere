@@ -1,6 +1,8 @@
 from decimal import Decimal
+from pathlib import Path
 
 from django import forms
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import Q
@@ -82,7 +84,7 @@ def infer_structure_type(name, default=Structure.Type.SERVICE):
     lowered = " ".join(name.lower().replace("é", "e").split())
     if "magasin" in lowered:
         return Structure.Type.MAGASIN
-    if "dpeppnf" in lowered:
+    if "dpeppnf" in lowered or "dreppnf" in lowered:
         return Structure.Type.DPEPPNF
     if "ceb" in lowered:
         return Structure.Type.CEB
@@ -125,6 +127,35 @@ def get_or_restore_stock_item(materiel, emplacement=None):
         quantite_disponible=Decimal("0"),
         emplacement=emplacement,
     ), True, False
+
+
+def parse_structure_type(value):
+    """Convertit une mention libre (Excel, saisie) en code de type de structure."""
+    clean_value = " ".join(str(value or "").split())
+    if not clean_value:
+        raise ValidationError(
+            "Type non reconnu. Exemples acceptes : Magasin regional, Service interne, DPEPPNF, CEB, Ecole."
+        )
+    key = slugify(clean_value).replace("-", "_").upper()
+    aliases = {
+        "MAGASIN": Structure.Type.MAGASIN,
+        "MAGASIN_REGIONAL": Structure.Type.MAGASIN,
+        "MAGASIN_REGIONALE": Structure.Type.MAGASIN,
+        "SERVICE": Structure.Type.SERVICE,
+        "SERVICE_INTERNE": Structure.Type.SERVICE,
+        "DPEPPNF": Structure.Type.DPEPPNF,
+        "CEB": Structure.Type.CEB,
+        "ECOLE": Structure.Type.ECOLE,
+        "ECOLES": Structure.Type.ECOLE,
+    }
+    for code, label in Structure.Type.choices:
+        aliases[slugify(code).replace("-", "_").upper()] = code
+        aliases[slugify(label).replace("-", "_").upper()] = code
+    if key in aliases:
+        return aliases[key]
+    raise ValidationError(
+        "Type non reconnu. Exemples acceptes : Magasin regional, Service interne, DPEPPNF, CEB, Ecole."
+    )
 
 
 class DateInput(forms.DateInput):
@@ -220,27 +251,7 @@ class StructureForm(BaseStyledForm):
         return value or ""
 
     def clean_type(self):
-        value = self._clean_text(self.cleaned_data.get("type"))
-        key = slugify(value).replace("-", "_").upper()
-        aliases = {
-            "MAGASIN": Structure.Type.MAGASIN,
-            "MAGASIN_REGIONAL": Structure.Type.MAGASIN,
-            "MAGASIN_REGIONALE": Structure.Type.MAGASIN,
-            "SERVICE": Structure.Type.SERVICE,
-            "SERVICE_INTERNE": Structure.Type.SERVICE,
-            "DPEPPNF": Structure.Type.DPEPPNF,
-            "CEB": Structure.Type.CEB,
-            "ECOLE": Structure.Type.ECOLE,
-            "ECOLES": Structure.Type.ECOLE,
-        }
-        for code, label in Structure.Type.choices:
-            aliases[slugify(code).replace("-", "_").upper()] = code
-            aliases[slugify(label).replace("-", "_").upper()] = code
-        if key in aliases:
-            return aliases[key]
-        raise ValidationError(
-            "Type non reconnu. Exemples acceptes : Magasin regional, Service interne, DPEPPNF, CEB, Ecole."
-        )
+        return parse_structure_type(self._clean_text(self.cleaned_data.get("type")))
 
     def clean_parent(self):
         value = self._clean_text(self.cleaned_data.get("parent"))
@@ -883,3 +894,24 @@ class QuickRegistrationForm(StyledFieldsMixin, forms.Form):
             message = "Bien non fongible enregistré en stock."
             redirect_to = "stock_list"
         return {"object": asset, "redirect": redirect_to, "message": message}
+
+
+class ExcelImportForm(forms.Form):
+    fichier = forms.FileField(label="Classeur Excel (.xlsx ou .csv)")
+
+    def clean_fichier(self):
+        fichier = self.cleaned_data["fichier"]
+        extension = Path(fichier.name or "").suffix.lower()
+        if extension not in {".xlsx", ".xlsm", ".csv"}:
+            raise ValidationError(
+                "Format non pris en charge. Utilisez un fichier .xlsx, .xlsm "
+                "ou .csv (classeur Excel). Ouvrez un ancien .xls dans Excel "
+                "puis enregistrez-le au format .xlsx."
+            )
+        maximum = getattr(settings, "MAX_UPLOAD_SIZE", 5 * 1024 * 1024)
+        if fichier.size and fichier.size > maximum:
+            raise ValidationError(
+                f"Fichier trop volumineux ({fichier.size // (1024 * 1024)} Mo). "
+                f"Maximum autorise : {maximum // (1024 * 1024)} Mo."
+            )
+        return fichier

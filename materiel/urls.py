@@ -11,6 +11,12 @@ urlpatterns = [
         "enregistrement-rapide/",
         RedirectView.as_view(pattern_name="quick_register", permanent=False),
     ),
+    path("import-excel/", views.excel_import, name="excel_import"),
+    path(
+        "import-excel/modele/",
+        views.excel_import_template,
+        name="excel_import_template",
+    ),
     path("structures/", views.StructureListView.as_view(), name="structure_list"),
     path("structures/ajouter/", views.StructureCreateView.as_view(), name="structure_create"),
     path("structures/<int:pk>/modifier/", views.StructureUpdateView.as_view(), name="structure_update"),
@@ -40,4 +46,5 @@ urlpatterns = [
     path("mouvements/<int:pk>/confirmer/", views.confirm_movement, name="movement_confirm"),
     path("mouvements/<int:pk>/pdf/", views.movement_pdf, name="movement_pdf"),
     path("audit/", views.AuditLogListView.as_view(), name="audit_list"),
+    path("cookies-test/", views.cookies_test, name="cookies_test"),
 ]

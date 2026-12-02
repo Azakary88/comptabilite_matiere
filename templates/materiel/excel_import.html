@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block page_title %}Import Excel{% endblock %}
+{% block content %}
+  <section class="workflow-strip">
+    <div>
+      <span>Import des données réelles</span>
+      <strong>Classeur Excel -> aperçu -> confirmation</strong>
+    </div>
+    <div class="workflow-steps" aria-label="Étapes">
+      <span>1. Téléverser</span>
+      <span>2. Vérifier</span>
+      <span>3. Confirmer</span>
+    </div>
+  </section>
+
+  {% if plan %}
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Aperçu — {{ plan.filename }}</h2>
+        <span class="badge {% if plan.rows %}success{% else %}danger{% endif %}">
+          {{ plan.rows|length }} ligne(s) valide(s)
+        </span>
+      </div>
+
+      {% if plan.errors %}
+        <div class="alert error">
+          {{ plan.errors|length }} ligne(s) à corriger. Seules les lignes valides
+          seront importées ; les autres resteront dans le fichier d'origine.
+        </div>
+      {% endif %}
+      {% for warning in plan.warnings %}
+        <div class="alert">{{ warning }}</div>
+      {% endfor %}
+      {% if not plan.rows %}
+        <div class="alert error">
+          Aucune ligne exploitable : corrigez le fichier (voir les erreurs
+          ci-dessous) puis téléversez-le à nouveau.
+        </div>
+      {% endif %}
+
+      <div class="metric-grid">
+        <div class="metric-card">
+          <span>Structures</span>
+          <strong>{{ plan.estimation.structures }}</strong>
+        </div>
+        <div class="metric-card">
+          <span>Catégories</span>
+          <strong>{{ plan.estimation.categories }}</strong>
+        </div>
+        <div class="metric-card">
+          <span>Matériels</span>
+          <strong>{{ plan.estimation.materials }}</strong>
+        </div>
+        <div class="metric-card">
+          <span>Biens non fongibles</span>
+          <strong>{{ plan.estimation.assets }}</strong>
+        </div>
+        <div class="metric-card">
+          <span>Entrées de stock</span>
+          <strong>{{ plan.estimation.stock_entries }}</strong>
+        </div>
+        <div class="metric-card">
+          <span>Mouvements</span>
+          <strong>{{ plan.estimation.movements }}</strong>
+        </div>
+        <div class="metric-card">
+          <span>Déjà existants</span>
+          <strong>{{ plan.estimation.existing }}</strong>
+        </div>
+        <div class="metric-card">
+          <span>Quantités non recomptées</span>
+          <strong>{{ plan.estimation.stock_skipped }}</strong>
+        </div>
+      </div>
+      <p class="eyebrow">Estimation à la création près — vérifiez avant de confirmer.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Feuille</th>
+              <th>Type détecté</th>
+              <th>Colonnes reconnues</th>
+              <th>Lignes valides</th>
+              <th>Erreurs</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sheet in plan.sheets %}
+              <tr>
+                <td>{{ sheet.name }}</td>
+                <td>{{ sheet.kind_label }}</td>
+                <td>
+                  {{ sheet.columns|join:", " }}
+                  {% if sheet.ignored_columns %}
+                    <br><small class="field-error">Ignorées : {{ sheet.ignored_columns|join:", " }}</small>
+                  {% endif %}
+                </td>
+                <td>{{ sheet.valid }}</td>
+                <td>{% if sheet.errors %}<span class="badge danger">{{ sheet.errors }}</span>{% else %}0{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {% if plan.errors %}
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Erreurs à corriger</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Feuille</th><th>Ligne</th><th>Erreur</th></tr>
+            </thead>
+            <tbody>
+              {% for error in plan.errors|slice:":100" %}
+                <tr>
+                  <td>{{ error.sheet }}</td>
+                  <td>{{ error.row }}</td>
+                  <td>{{ error.message }}</td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="3" class="empty">Aucune erreur.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if plan.errors|length > 100 %}
+          <p class="eyebrow">… et {{ plan.errors|length|add:"-100" }} autre(s) erreur(s).</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    <section class="panel form-panel">
+      <form method="post">
+        {% csrf_token %}
+        <div class="form-actions">
+          {% if plan.rows %}
+            <button type="submit" name="action" value="confirm" class="btn btn-primary">
+              Confirmer l'import ({{ plan.rows|length }} ligne(s))
+            </button>
+          {% endif %}
+          <button type="submit" name="action" value="cancel" class="btn btn-ghost">
+            Annuler
+          </button>
+          <button type="submit" name="action" value="reset" class="btn">
+            Changer de fichier
+          </button>
+        </div>
+      </form>
+    </section>
+  {% else %}
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Que doit contenir le classeur ?</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Feuille</th><th>Colonnes attendues</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Structures</strong></td>
+              <td>Nom, Type (Magasin régional, Service interne, DPEPPNF, CEB, École), Province, Commune, Responsable, Parent</td>
+            </tr>
+            <tr>
+              <td><strong>Materiels</strong></td>
+              <td>Nature (Fongible / Non fongible), Désignation, Catégorie, Unité de mesure, Seuil minimal, Quantité, Magasin, Code matricule, Type / modèle, Numéro de série, Immatriculation, Date d'acquisition, Valeur d'acquisition, État, Statut, Structure, Détenteur, Observation, Responsable</td>
+            </tr>
+            <tr>
+              <td><strong>Mouvements</strong></td>
+              <td>Date, Type (Entrée magasin, Sortie magasin, Affectation, Transfert, Retour, Réception, Hors usage, Réforme), Désignation, Code matricule, Quantité, Provenance, Destination, Responsable, Observation</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Les intitulés de colonnes sont souples (accents, majuscules et
+        synonymes acceptés). Les colonnes inconnues sont ignorées, jamais
+        supprimées de votre fichier. Un nouvel import ne recompte pas les
+        stocks déjà renseignés ni les codes matricules déjà présents.
+      </p>
+      <p>
+        <a href="{% url 'excel_import_template' %}" class="btn">
+          Télécharger le modèle Excel
+        </a>
+      </p>
+    </section>
+
+    <section class="panel form-panel">
+      <div class="panel-header">
+        <h2>Téléverser un classeur</h2>
+      </div>
+      <form method="post" enctype="multipart/form-data" class="form-grid">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+          <div class="alert error">{{ form.non_field_errors }}</div>
+        {% endif %}
+        <label class="span-2">
+          {{ form.fichier.label }}
+          {{ form.fichier }}
+          {% for error in form.fichier.errors %}<small class="field-error">{{ error }}</small>{% endfor %}
+        </label>
+        <div class="form-actions">
+          <button type="submit" name="action" value="upload" class="btn btn-primary">
+            Analyser le fichier
+          </button>
+          <a href="{% url 'dashboard' %}" class="btn btn-ghost">Retour</a>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

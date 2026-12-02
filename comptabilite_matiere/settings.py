@@ -170,6 +170,17 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
+# Cookies : en mode DEBUG, on peut forcer Secure/SameSite quand l'application
+# est servi derriere un proxy HTTPS (apercu Arena). SameSite=None est requis
+# pour que les cookies soient envoyes depuis une iframe externe ; sans cela
+# le POST echoue avec « CSRF cookie not set ».
+if env_flag("DJANGO_CSRF_COOKIE_SECURE", "0"):
+    CSRF_COOKIE_SECURE = True
+if env_flag("DJANGO_SESSION_COOKIE_SECURE", "0"):
+    SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SAMESITE = os.environ.get("DJANGO_CSRF_COOKIE_SAMESITE", "Lax")
+SESSION_COOKIE_SAMESITE = os.environ.get("DJANGO_SESSION_COOKIE_SAMESITE", "Lax")
+
 # Taille maximale des fichiers justificatifs téléversés (5 Mo par défaut).
 MAX_UPLOAD_SIZE = int(os.environ.get("DJANGO_MAX_UPLOAD_SIZE", str(5 * 1024 * 1024)))
 ALLOWED_UPLOAD_EXTENSIONS = [

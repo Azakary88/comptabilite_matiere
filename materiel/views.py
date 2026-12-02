@@ -13,9 +13,17 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views.generic import CreateView, DeleteView, FormView, ListView, UpdateView
 
+from .excel_import import (
+    SESSION_KEY,
+    ExcelImportError,
+    apply_plan,
+    build_plan,
+    template_file_bytes,
+)
 from .forms import (
     AssetForm,
     CategoryForm,
+    ExcelImportForm,
     MaterialForm,
     QuickRegistrationForm,
     ReceptionForm,
@@ -512,6 +520,120 @@ class QuickRegistrationView(ManageRequiredMixin, FormView):
         return context
 
 
+def _import_success_message(summary):
+    parts = []
+    labels = (
+        ("structures", "structure(s)"),
+        ("categories", "catégorie(s)"),
+        ("materials", "matériel(aux)"),
+        ("assets", "bien(s) non fongible(s)"),
+        ("stock_entries", "entrée(s) de stock"),
+        ("movements", "mouvement(s)"),
+        ("movements_skipped", "mouvement(s) déjà importé(s)"),
+    )
+    for key, label in labels:
+        if summary.get(key):
+            parts.append(f"{summary[key]} {label}")
+    if summary.get("stock_skipped"):
+        parts.append(
+            f"{summary['stock_skipped']} quantité(s) déjà en stock "
+            "(non recomptée(s))"
+        )
+    if summary.get("existing"):
+        parts.append(f"{summary['existing']} élément(s) déjà existant(s)")
+    if not parts:
+        return (
+            "Import terminé : rien de nouveau à créer, le fichier correspond "
+            "déjà à la base."
+        )
+    return "Import terminé : " + ", ".join(parts) + "."
+
+
+@login_required
+def excel_import(request):
+    """Analyse un classeur Excel, montre un apercu puis applique l'import."""
+    if not can_manage(request.user):
+        raise PermissionDenied
+    plan = request.session.get(SESSION_KEY)
+
+    if request.method == "POST":
+        action = request.POST.get("action", "upload")
+
+        if action in {"cancel", "reset"}:
+            request.session.pop(SESSION_KEY, None)
+            if action == "cancel":
+                messages.info(request, "Import annulé : aucune donnée écrite.")
+            return redirect("excel_import")
+
+        if action == "confirm":
+            if not plan:
+                messages.error(
+                    request,
+                    "Aucun fichier en attente. Analysez d'abord un classeur.",
+                )
+                return redirect("excel_import")
+            if not plan.get("rows"):
+                messages.error(
+                    request,
+                    "Le fichier ne contient aucune ligne valide à importer.",
+                )
+                return redirect("excel_import")
+            try:
+                summary = apply_plan(plan, request.user)
+            except (ValidationError, ValueError) as exc:
+                if hasattr(exc, "messages"):
+                    detail = " ".join(str(message) for message in exc.messages)
+                else:
+                    detail = str(exc)
+                messages.error(
+                    request,
+                    "Import annulé, aucune donnée n'a été écrite : " + detail,
+                )
+                return redirect("excel_import")
+            request.session.pop(SESSION_KEY, None)
+            messages.success(request, _import_success_message(summary))
+            return redirect("dashboard")
+
+        form = ExcelImportForm(request.POST, request.FILES)
+        if form.is_valid():
+            try:
+                new_plan = build_plan(form.cleaned_data["fichier"])
+            except ExcelImportError as exc:
+                form.add_error("fichier", str(exc))
+            else:
+                request.session[SESSION_KEY] = new_plan
+                if not new_plan["rows"]:
+                    messages.error(
+                        request,
+                        "Aucune ligne valide : corrigez les erreurs "
+                        "signalées puis rechargez le fichier.",
+                    )
+                return redirect("excel_import")
+    else:
+        form = ExcelImportForm()
+
+    return render(
+        request,
+        "materiel/excel_import.html",
+        {"form": form, "plan": plan},
+    )
+
+
+@login_required
+def excel_import_template(request):
+    """Telecharge le modele de classeur Excel pour préparer le fichier."""
+    if not can_manage(request.user):
+        raise PermissionDenied
+    response = HttpResponse(
+        template_file_bytes(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = (
+        'attachment; filename="modele-import-comptabilite-matiere.xlsx"'
+    )
+    return response
+
+
 class StructureListView(LoginRequiredMixin, SearchMixin, ListView):
     model = Structure
     template_name = "materiel/structure_list.html"
@@ -836,3 +958,19 @@ class AuditLogListView(LoginRequiredMixin, ListView):
         if not can_validate(request.user):
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)
+
+
+def cookies_test(request):
+    """Diagnostic apercu : verifie que les cookies traversent le proxy."""
+    probe_received = request.COOKIES.get("cookie_probe") == "1"
+    response = render(
+        request,
+        "materiel/cookies_test.html",
+        {
+            "probe_received": probe_received,
+            "cookies": sorted(request.COOKIES.keys()),
+        },
+    )
+    if not probe_received:
+        response.set_cookie("cookie_probe", "1", samesite="None", secure=True)
+    return response

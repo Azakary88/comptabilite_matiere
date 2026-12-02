@@ -4,3 +4,4 @@ psycopg[binary]~=3.2.0
 reportlab~=4.2.0
 whitenoise~=6.8        # fichiers statiques sans nginx
 waitress~=3.0          # serveur WSGI (Windows/local)
+openpyxl~=3.1          # import des inventaires Excel (.xlsx)

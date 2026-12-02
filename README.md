@@ -14,6 +14,10 @@ python manage.py charger_donnees_demo
 python manage.py runserver 127.0.0.1:8000
 ```
 
+Pour charger vos **vraies donnees** (inventaire Excel) au lieu des donnees
+demo, sautez `charger_donnees_demo` : la base reste vierge et vous utilisez
+la rubrique **Import Excel** (voir plus bas).
+
 Depuis la version durcie, `DJANGO_DEBUG` vaut `0` par defaut. En developpement il faut
 donc exporter `DJANGO_DEBUG=1`. En production, `DJANGO_SECRET_KEY` devient obligatoire
 (l'application refuse de demarrer sans) et les cookies/HSTS securises sont actives
@@ -28,6 +32,38 @@ Comptes demo crees par la commande:
 - `auditeur` / `Auditeur@2026!`
 
 Les donnees demo sont fictives et ne reprennent pas l'inventaire Excel fourni.
+
+## Import des vraies donnees Excel
+
+Rubrique **Import Excel** du menu (roles gestionnaire regional et superutilisateur),
+ou `/import-excel/`.
+
+1. Telechargez le **modele Excel** depuis la page d'import (ou reorganisez votre
+   classeur existant avec les memes noms de feuilles).
+2. Remplissez vos donnees reelles puis enregistrez en `.xlsx` (les fichiers
+   `.csv` qui sont en realite des classeurs Excel sont aussi acceptes).
+3. Televersez le fichier : l'application affiche un **apercu** (lignes valides,
+   erreurs ligne par ligne, estimation des creations) sans rien ecrire.
+4. **Confirmez** : structures, categories, materiels, biens, stocks et
+   mouvements sont crees dans une transaction unique, avec journal d'audit.
+
+Feuilles reconnues (le nom aide la detection, les colonnes font foi) :
+
+- `Structures` : Nom, Type, Province, Commune, Responsable, Parent.
+- `Materiels` : Nature (Fongible / Non fongible), Désignation, Catégorie,
+  Quantité + Magasin (stock), Code matricule (obligatoire pour les biens non
+  fongibles), modèle, serie, immatriculation, date et valeur d'acquisition,
+  etat, statut, structure, detenteur, observation.
+- `Mouvements` : Date, Type (Entree magasin, Sortie magasin, Affectation,
+  Transfert, Retour, Reception, Hors usage, Reforme), Designation, Quantite,
+  Provenance, Destination, Responsable.
+
+Les intitules de colonnes sont souples (accents, majuscules, synonymes) ; les
+colonnes inconnues sont ignorees. Les lignes en erreur sont signalees et
+n'empechent pas l'import des lignes valides. Un **re-import du meme fichier**
+est sans effet double : stocks deja renseignes, codes matricules presents et
+mouvements identiques sont ignores. Les anciens fichiers `.xls` doivent d'abord
+etre enregistres au format `.xlsx`.
 
 `charger_donnees_demo` ne cree le super-utilisateur `admin` qu'en mode `DJANGO_DEBUG=1`.
 Hors mode debug la commande est refusee (utilisez `--force` en connaissance de cause).

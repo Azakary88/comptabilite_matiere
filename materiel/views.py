@@ -517,6 +517,39 @@ class QuickRegistrationView(ManageRequiredMixin, FormView):
         context = super().get_context_data(**kwargs)
         context["form_title"] = "Enregistrement"
         context["submit_label"] = "Enregistrer"
+        context["sugg_designations"] = (
+            Material.objects.order_by("nom").values_list("nom", flat=True)
+        )
+        context["sugg_categories_fongible"] = (
+            Category.all_objects.filter(nature=Category.Nature.FONGIBLE)
+            .order_by("nom")
+            .values_list("nom", flat=True)
+        )
+        context["sugg_categories_non_fongible"] = (
+            Category.all_objects.filter(nature=Category.Nature.NON_FONGIBLE)
+            .order_by("nom")
+            .values_list("nom", flat=True)
+        )
+        context["sugg_magasins"] = (
+            Structure.all_objects.filter(type=Structure.Type.MAGASIN)
+            .order_by("nom")
+            .values_list("nom", flat=True)
+        )
+        context["sugg_structures"] = (
+            Structure.all_objects.order_by("nom").values_list("nom", flat=True)
+        )
+        context["sugg_detenteurs"] = (
+            Asset.all_objects.exclude(detenteur="")
+            .order_by("detenteur")
+            .values_list("detenteur", flat=True)
+            .distinct()
+        )
+        context["sugg_responsables"] = (
+            StockMovement.all_objects.exclude(responsable="")
+            .order_by("responsable")
+            .values_list("responsable", flat=True)
+            .distinct()
+        )
         return context
 
 

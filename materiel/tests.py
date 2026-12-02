@@ -914,6 +914,27 @@ class QuickRegistrationTests(TestCase):
         self.assertEqual(material.categorie, category)
         self.assertEqual(category.nature, Category.Nature.FONGIBLE)
 
+    def test_quick_register_suggests_existing_references(self):
+        Material.objects.create(
+            nom="Ordinateur portable",
+            categorie=self.fongible,
+        )
+        response = self.client.get(reverse("quick_register"))
+
+        self.assertEqual(response.status_code, 200)
+        # Les champs libres pointent vers des listes de suggestions.
+        self.assertContains(response, 'list="dl-designation"')
+        self.assertContains(response, 'list="dl-categorie-fongible"')
+        self.assertContains(response, 'list="dl-magasin"')
+        self.assertContains(response, 'list="dl-structure"')
+        self.assertContains(response, 'list="dl-responsable"')
+        # Les valeurs existantes sont proposees a l'utilisateur.
+        self.assertContains(response, '<option value="Ordinateur portable">')
+        self.assertContains(response, '<option value="Fongible rapide">')
+        self.assertContains(response, '<option value="Non fongible rapide">')
+        self.assertContains(response, '<option value="Magasin rapide">')
+        self.assertContains(response, '<option value="Service beneficiaire">')
+
 
 def build_xlsx(sheets):
     """Construit un classeur .xlsx en memoire : [(nom, lignes), ...]."""

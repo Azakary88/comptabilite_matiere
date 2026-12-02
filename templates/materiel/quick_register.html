@@ -41,6 +41,7 @@
               id="designation_directe"
               class="form-control"
               value="{{ form.designation_materiel.value|default:'' }}"
+              list="dl-designation"
               autocomplete="off"
               autocorrect="off"
               autocapitalize="none"
@@ -159,6 +160,29 @@
           </label>
         </div>
       </fieldset>
+
+      {# Suggestions : valeurs existantes proposees a la saisie #}
+      <datalist id="dl-designation">
+        {% for value in sugg_designations %}<option value="{{ value }}">{% endfor %}
+      </datalist>
+      <datalist id="dl-categorie-fongible">
+        {% for value in sugg_categories_fongible %}<option value="{{ value }}">{% endfor %}
+      </datalist>
+      <datalist id="dl-categorie-non-fongible">
+        {% for value in sugg_categories_non_fongible %}<option value="{{ value }}">{% endfor %}
+      </datalist>
+      <datalist id="dl-magasin">
+        {% for value in sugg_magasins %}<option value="{{ value }}">{% endfor %}
+      </datalist>
+      <datalist id="dl-structure">
+        {% for value in sugg_structures %}<option value="{{ value }}">{% endfor %}
+      </datalist>
+      <datalist id="dl-detenteur">
+        {% for value in sugg_detenteurs %}<option value="{{ value }}">{% endfor %}
+      </datalist>
+      <datalist id="dl-responsable">
+        {% for value in sugg_responsables %}<option value="{{ value }}">{% endfor %}
+      </datalist>
 
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">Enregistrer</button>

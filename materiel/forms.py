@@ -700,6 +700,18 @@ class QuickRegistrationForm(StyledFieldsMixin, forms.Form):
         self.fields["etat"].initial = Asset.Etat.BON
         self.fields["action"].initial = self.Action.STOCKER
         self.apply_field_styles()
+        # Champs libres proposes comme datalist : on suggere les valeurs
+        # existantes, la saisie libre cree la reference si elle est inconnue.
+        list_hints = {
+            "categorie": "dl-categorie-fongible",
+            "magasin": "dl-magasin",
+            "structure_destination": "dl-structure",
+            "detenteur": "dl-detenteur",
+            "responsable": "dl-responsable",
+        }
+        for field_name, list_id in list_hints.items():
+            if field_name in self.fields:
+                self.fields[field_name].widget.attrs.setdefault("list", list_id)
 
     def clean(self):
         cleaned = super().clean()

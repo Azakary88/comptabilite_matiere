@@ -27,6 +27,16 @@ document.addEventListener("DOMContentLoaded", () => {
       quickForm.querySelectorAll("[data-section='affectation']").forEach((node) => {
         node.hidden = action !== "AFFECTER";
       });
+      // Suggestions de categorie : liste selon la nature selectionnee.
+      const categorieInput = quickForm.querySelector("input[name='categorie']");
+      if (categorieInput) {
+        categorieInput.setAttribute(
+          "list",
+          nature === "NON_FONGIBLE"
+            ? "dl-categorie-non-fongible"
+            : "dl-categorie-fongible"
+        );
+      }
     };
     quickForm.addEventListener("change", (event) => {
       if (event.target.name === "nature" || event.target.name === "action") {
